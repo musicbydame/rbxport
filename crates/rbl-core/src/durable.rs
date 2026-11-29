@@ -331,6 +331,16 @@ pub fn same_root(left: &Path, right: &Path) -> std::io::Result<bool> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FileIdentity(u64, u64);
 
+impl FileIdentity {
+    #[must_use]
+    pub fn to_le_bytes(self) -> [u8; 16] {
+        let mut bytes = [0; 16];
+        bytes[..8].copy_from_slice(&self.0.to_le_bytes());
+        bytes[8..].copy_from_slice(&self.1.to_le_bytes());
+        bytes
+    }
+}
+
 #[cfg(unix)]
 pub fn file_identity(file: &std::fs::File) -> std::io::Result<FileIdentity> {
     use std::os::unix::fs::MetadataExt;
@@ -358,6 +368,11 @@ pub struct VolumeIdentity { handle: same_file::Handle, seen: String }
 impl VolumeIdentity {
     pub fn capture(root: &Path) -> std::io::Result<Self> {
         Ok(Self::from_handle(same_file::Handle::from_path(root)?))
+    }
+
+    /// Identity of the captured root for comparisons within the same mount.
+    pub fn file_identity(&self) -> std::io::Result<FileIdentity> {
+        file_identity(self.handle.as_file())
     }
 
     fn from_handle(handle: same_file::Handle) -> Self {

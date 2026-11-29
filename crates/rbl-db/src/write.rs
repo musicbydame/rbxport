@@ -4872,16 +4872,26 @@ impl Writer {
 
     /// Imports a USB session once, preserving order and repeated plays.
     pub fn import_usb_history(&mut self, name: &str, source_uuid: &str, tracks: &[String]) -> Result<usize> {
+        self.import_usb_history_with_legacy(name, source_uuid, source_uuid, tracks)
+    }
+
+    /// Also recognizes the exact receipt produced by the old name-keyed importer.
+    pub fn import_usb_history_with_legacy(&mut self, name: &str, source_uuid: &str, legacy_uuid: &str, tracks: &[String]) -> Result<usize> {
         self.prepare()?;
         let candidate = self.unused_id("djmdHistory")?;
         let stamp = time::now();
         let created = time::local_stamp();
         let ids: Vec<_> = tracks.iter().map(|_| (self.rng.uuid4(), self.rng.uuid4())).collect();
         let tx = self.library.connection_mut().transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let existing: Option<String> = tx.query_row("SELECT ID FROM djmdHistory WHERE UUID=?1 AND rb_local_deleted=0", [source_uuid], |r| r.get(0)).optional()?;
+        let existing: Option<String> = tx.query_row(
+            "SELECT ID FROM djmdHistory WHERE rb_local_deleted=0
+             AND (UUID=?1 OR (UUID=?2 AND Name=?3))
+             ORDER BY UUID=?1 DESC LIMIT 1",
+            params![source_uuid, legacy_uuid, name], |r| r.get(0),
+        ).optional()?;
         let session = match existing {
             Some(id) => id,
-            None => history_node(&tx, name, ROOT, 0, &candidate, source_uuid, &created, &stamp)?,
+            None => insert_history_node(&tx, name, ROOT, 0, &candidate, source_uuid, &created, &stamp)?,
         };
         let previous: i64 = tx.query_row("SELECT COUNT(*) FROM djmdSongHistory WHERE HistoryID=?1 AND rb_local_deleted=0", [&session], |r| r.get(0))?;
         let previous_tracks: Vec<String> = tx.prepare("SELECT ContentID FROM djmdSongHistory WHERE HistoryID=?1 AND rb_local_deleted=0 ORDER BY TrackNo")?
@@ -7223,6 +7233,19 @@ fn history_node(
     if let Some(found) = existing {
         return Ok(found);
     }
+    insert_history_node(conn, name, parent, attribute, id, uuid, created, stamp)
+}
+
+fn insert_history_node(
+    conn: &Connection,
+    name: &str,
+    parent: &str,
+    attribute: i64,
+    id: &str,
+    uuid: &str,
+    created: &str,
+    stamp: &str,
+) -> Result<String> {
     let seq: i64 = conn.query_row(
         "SELECT COALESCE(MAX(Seq), 0) + 1 FROM djmdHistory WHERE ParentID = ?1 AND rb_local_deleted = 0",
         params![parent],

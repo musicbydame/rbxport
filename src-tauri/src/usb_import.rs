@@ -6,6 +6,23 @@ use crate::{commands::{announce_history, blocking, reload, write_error, wrote_ou
 
 mod ratings;
 
+// Scope the raw ID to its source format and mounted root. The merged display
+// ID and name can change independently of the selected source session.
+fn history_source_uuid(root_identity: &[u8; 16], source: &rbl_export::snapshot::HistorySource) -> String {
+    use rbl_export::snapshot::HistoryFormat;
+    let format = match source.format {
+        HistoryFormat::OneLibrary => b"one",
+        HistoryFormat::DeviceLibrary => b"pdb",
+    };
+    let mut hash = blake3::Hasher::new_derive_key("RBXport USB history source UUID v1");
+    hash.update(root_identity);
+    hash.update(format);
+    hash.update(&source.session_id.to_le_bytes());
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+    uuid::Builder::from_custom_bytes(bytes).into_uuid().to_string()
+}
+
 fn err(e: impl std::fmt::Display) -> AppError {
     let detail = format!("USB import: {e}");
     AppError::new(ErrorKind::Internal, detail.clone()).with_detail(detail)
@@ -481,8 +498,12 @@ fn import_with_stage_budget(state: &AppState, editor: &crate::grid::GridEditor, 
         drop(marker);
     }
     if history {
+        let volume = rbl_core::durable::VolumeIdentity::capture(root).map_err(err)?;
+        let root_identity = volume.file_identity().map_err(err)?.to_le_bytes();
         let histories = rbl_export::snapshot::Snapshot::read_history_import(root)
             .map_err(|e| err(format!("Could not read play history: {e}")))?;
+        volume.check(root).map_err(err)?;
+        let legacy_volume = rbl_devices::volume_id(root);
         // Resolve one session at a time; only an eligible nonempty session
         // opens a writer. Each import still owns its existing transaction.
         let mut sessions = histories.into_iter().filter_map(|entry| {
@@ -502,18 +523,17 @@ fn import_with_stage_budget(state: &AppState, editor: &crate::grid::GridEditor, 
                 return None;
             }
             if matched.is_empty() { return None; }
-            Some((session, matched))
+            Some((session, history_source_uuid(&root_identity, source), matched))
         });
         if let Some(first) = sessions.next() {
             let imported = state.write(|w| {
                 let mut imported = 0;
-                for (session, matched) in std::iter::once(first).chain(sessions) {
-                    // Keep existing import UUIDs readable. Raw on-media IDs
-                    // and positions alone cannot identify previously counted plays.
-                    let key = format!("{}:{}:{}", rbl_devices::volume_id(root), session.id, session.name);
+                for (session, uuid, matched) in std::iter::once(first).chain(sessions) {
+                    let key = format!("{legacy_volume}:{}:{}", session.id, session.name);
                     let hash = rbl_export::manifest::hash(key.as_bytes());
-                    let uuid = format!("00000000-0000-4000-8000-{:012x}", hash & 0xffff_ffff_ffff);
-                    imported += w.import_usb_history(&format!("{} (USB {:06x})", session.name, hash & 0x00ff_ffff), &uuid, &matched)?;
+                    let legacy_uuid = format!("00000000-0000-4000-8000-{:012x}", hash & 0xffff_ffff_ffff);
+                    let name = format!("{} (USB {:06x})", session.name, hash & 0x00ff_ffff);
+                    imported += w.import_usb_history_with_legacy(&name, &uuid, &legacy_uuid, &matched)?;
                 }
                 Ok(imported)
             }).map_err(write_error)?;
@@ -1430,18 +1450,74 @@ mod tests {
         one
     }
 
-    fn imported_history_rows(state: &AppState, name: &str) -> Vec<(String, String, i64, String, i64)> {
+    fn imported_history_rows(state: &AppState, name: &str) -> Vec<(String, String, i64, String, i64, String, String)> {
         state.read_db(|db| {
             let mut q = db.connection().prepare(
-                "SELECT h.UUID, s.ContentID, s.TrackNo, s.UUID, s.rb_local_usn
+                "SELECT h.UUID, s.ContentID, s.TrackNo, s.UUID, s.rb_local_usn, h.ID, s.ID
                  FROM djmdSongHistory s JOIN djmdHistory h ON h.ID=s.HistoryID
                  WHERE h.Name LIKE ?1 AND s.rb_local_deleted=0
                  ORDER BY h.Name, s.TrackNo")?;
             let values = q.query_map([format!("{name} (USB %")], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?,
-                r.get::<_,i64>(2)?, r.get::<_,String>(3)?, r.get::<_,i64>(4)?)))?
+                r.get::<_,i64>(2)?, r.get::<_,String>(3)?, r.get::<_,i64>(4)?, r.get(5)?, r.get(6)?)))?
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(values)
         }).unwrap()
+    }
+
+    #[test]
+    fn history_import_skips_renamed_session_and_accepts_distinct_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, usb) = history_import_fixture(dir.path());
+        let one = write_history_sessions(&state, &usb, &[(1, "Original", &[1, 2, 1])]);
+        let editor = crate::grid::GridEditor::at(state.backup_dir());
+        let play_counts = || state.read_db(|db| {
+            let mut query = db.connection().prepare("SELECT DJPlayCount FROM djmdContent ORDER BY ID")?;
+            let counts = query.query_map([], |row| row.get::<_, Option<i64>>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(counts)
+        }).unwrap();
+        let initial_counts = play_counts();
+        let run = || import(&state, &editor, &usb, false, true, false, false).unwrap().histories;
+        let before = std::fs::read(&one).unwrap();
+        assert_eq!(run(), 3);
+        let rows = imported_history_rows(&state, "Original");
+        assert_eq!(rows.iter().map(|r| (r.1.clone(), r.2)).collect::<Vec<_>>(),
+            [(rbl_db::fixture::track_id(0), 1), (rbl_db::fixture::track_id(1), 2), (rbl_db::fixture::track_id(0), 3)]);
+        assert_eq!(run(), 0);
+        assert_eq!(imported_history_rows(&state, "Original"), rows);
+        assert_eq!(std::fs::read(&one).unwrap(), before);
+
+        let read_source = || rbl_export::snapshot::Snapshot::read_history_import(&usb).unwrap().remove(0).source;
+        let source = read_source();
+        let db = rbl_onelibrary::playlists::open_read_write(&one).unwrap();
+        db.execute("UPDATE history SET name='Renamed' WHERE history_id=1", []).unwrap();
+        drop(db);
+        let renamed = std::fs::read(&one).unwrap();
+        assert_eq!(read_source(), source);
+        assert_eq!(run(), 0);
+        assert_eq!(std::fs::read(&one).unwrap(), renamed);
+        assert_eq!(imported_history_rows(&state, "Original"), rows);
+        assert!(imported_history_rows(&state, "Renamed").is_empty());
+
+        let db = rbl_onelibrary::playlists::open_read_write(&one).unwrap();
+        db.execute_batch("INSERT INTO history SELECT 2, sequenceNo, name, attribute, history_id_parent
+            FROM history WHERE history_id=1;
+            INSERT INTO history_content SELECT 2, content_id, sequenceNo
+            FROM history_content WHERE history_id=1;").unwrap();
+        drop(db);
+        let distinct = std::fs::read(&one).unwrap();
+        assert_eq!(run(), 3);
+        assert_eq!(run(), 0);
+        assert_eq!(imported_history_rows(&state, "Original"), rows);
+        assert_eq!(imported_history_rows(&state, "Renamed").len(), 3);
+        assert_eq!(std::fs::read(&one).unwrap(), distinct);
+
+        let other_usb = dir.path().join("other-usb");
+        let other = write_history_sessions(&state, &other_usb, &[(1, "Original", &[1, 2, 1])]);
+        let before_other = std::fs::read(&other).unwrap();
+        assert_eq!(import(&state, &editor, &other_usb, false, true, false, false).unwrap().histories, 3);
+        assert_eq!(std::fs::read(&other).unwrap(), before_other);
+        assert_eq!(play_counts(), initial_counts);
     }
 
     /// Connection lifetime must not scale with the number of history sessions.
