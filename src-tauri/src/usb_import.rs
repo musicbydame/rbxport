@@ -1497,7 +1497,7 @@ mod tests {
         assert_eq!(run(), 0);
         assert_eq!(std::fs::read(&one).unwrap(), renamed);
         assert_eq!(imported_history_rows(&state, "Original"), rows);
-        assert!(imported_history_rows(&state, "Renamed").is_empty());
+        assert_eq!(imported_history_rows(&state, "Renamed"), [] as [(std::string::String, std::string::String, i64, std::string::String, i64, std::string::String, std::string::String); 0]);
 
         let db = rbl_onelibrary::playlists::open_read_write(&one).unwrap();
         db.execute_batch("INSERT INTO history SELECT 2, sequenceNo, name, attribute, history_id_parent
