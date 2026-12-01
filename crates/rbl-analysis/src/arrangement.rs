@@ -166,6 +166,7 @@ struct DropRegion {
 /// `bpm_x100` or spacing cues evenly across `duration_ms` as a graceful
 /// fallback), so every playable track receives 8 usable cue points.
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn detect_arrangement_cues(
     frames: &[BandFrame],
     beats: &[ArrangementBeat],
@@ -409,7 +410,7 @@ fn build_bar_starts(beats: &[ArrangementBeat], duration_ms: u32, bpm_x100: u32) 
     }
 
     // Fallback: synthesize a 4-beat bar grid from the track BPM (or 128 BPM).
-    let bpm = if bpm_x100 >= 4_000 && bpm_x100 <= 25_000 {
+    let bpm = if (4_000..=25_000).contains(&bpm_x100) {
         f64::from(bpm_x100) / 100.0
     } else {
         128.0
@@ -983,7 +984,7 @@ fn label_for_gap_bar(
             return ("Outro B".into(), COLOR_OUTRO);
         }
     }
-    if !has("Bridge") && frac >= 0.45 && frac < 0.85 {
+    if !has("Bridge") && (0.45..0.85).contains(&frac) {
         return ("Bridge".into(), COLOR_BRIDGE);
     }
     if !has("Bass") && frac < 0.35 {
@@ -992,10 +993,10 @@ fn label_for_gap_bar(
     if !has("Break") && frac < 0.55 {
         return ("Break".into(), COLOR_BREAK);
     }
-    if !has("Drop") && frac >= 0.25 && frac < 0.65 {
+    if !has("Drop") && (0.25..0.65).contains(&frac) {
         return ("Drop".into(), COLOR_DROP);
     }
-    if !has("Drop 2") && frac >= 0.55 && frac < 0.88 {
+    if !has("Drop 2") && (0.55..0.88).contains(&frac) {
         return ("Drop 2".into(), COLOR_DROP);
     }
     if !has("Build") {

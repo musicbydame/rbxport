@@ -624,7 +624,6 @@ fn auto_cue_css(color_index: u8) -> &'static str {
         9 => "#00E0FF",
         15 => "#19A08C",
         18 => "#10B176",
-        22 => "#28E214",
         26 => "#A5E116",
         30 => "#B4BE04",
         32 => "#C3AF04",
@@ -809,7 +808,6 @@ pub async fn scan_all_auto_cues<R: tauri::Runtime>(
             state_bg.auto_cues.read().keys().cloned().collect()
         };
 
-        let mut scanned: u32 = 0;
         let mut batch: Vec<(String, Vec<AutoCueDto>)> = Vec::with_capacity(64);
 
         for row in 0..library.ids.len() {
@@ -818,9 +816,8 @@ pub async fn scan_all_auto_cues<R: tauri::Runtime>(
                 let (_, cues) = compute_auto_cues_for_row(&state_bg, &library, &share, row);
                 batch.push((id_str, cues));
             }
-            scanned += 1;
-
             if batch.len() >= 64 {
+                let scanned = u32::try_from(row + 1).unwrap_or(u32::MAX);
                 let mut cache = state_bg.auto_cues.write();
                 for (id, cues) in batch.drain(..) {
                     cache.insert(id, cues);
@@ -898,25 +895,28 @@ pub async fn list_auto_cues(
         let mut without_hot_cues: u32 = 0;
         let mut items: Vec<TrackAutoCuesDto> = Vec::with_capacity(limit);
 
-        for row in 0..library.ids.len() {
-            let track_id = library.ids[row].to_string();
+        for (row, id) in (0..).zip(library.ids.iter()) {
+            let row: rbl_index::Row = row;
+            let index = row as usize;
+            let track_id = id.to_string();
             let Some(cues) = cache.get(&track_id) else { continue };
             if cues.is_empty() {
                 continue;
             }
             let existing_hot = library
-                .cues_of(row as rbl_index::Row)
+                .cues_of(row)
                 .iter()
                 .filter(|c| !c.is_memory() && c.hot_letter().is_some_and(|ch| ('A'..='H').contains(&ch)))
-                .count() as u32;
+                .count();
+            let existing_hot = u32::try_from(existing_hot).unwrap_or(u32::MAX);
             if existing_hot == 0 {
                 without_hot_cues += 1;
             }
             if only_empty && existing_hot > 0 {
                 continue;
             }
-            let title = library.title.get(row);
-            let artist_id = library.artist[row];
+            let title = library.title.get(index);
+            let artist_id = library.artist[index];
             let artist = if artist_id == rbl_index::NO_ID {
                 ""
             } else {
@@ -936,8 +936,8 @@ pub async fn list_auto_cues(
                     track_id,
                     title: title.to_owned(),
                     artist: artist.to_owned(),
-                    bpm_x100: library.bpm_x100[row],
-                    duration_sec: library.length_sec[row],
+                    bpm_x100: library.bpm_x100[index],
+                    duration_sec: library.length_sec[index],
                     existing_hot_cues: existing_hot,
                     cues: cues.clone(),
                 });
@@ -980,13 +980,13 @@ pub async fn apply_auto_cues<R: tauri::Runtime>(
         let mut skipped_tracks: u32 = 0;
 
         for track_id in target_ids {
-            let Some(row) = library.row_of(&track_id).map(|r| r as usize) else {
+            let Some(row) = library.row_of(&track_id) else {
                 skipped_tracks += 1;
                 continue;
             };
             if only_empty {
                 let has_hot = library
-                    .cues_of(row as rbl_index::Row)
+                    .cues_of(row)
                     .iter()
                     .any(|c| !c.is_memory() && c.hot_letter().is_some_and(|ch| ('A'..='H').contains(&ch)));
                 if has_hot {
@@ -995,13 +995,10 @@ pub async fn apply_auto_cues<R: tauri::Runtime>(
                 }
             }
             let cached = writing.auto_cues.read().get(&track_id).cloned();
-            let auto_cues = match cached {
-                Some(cues) => cues,
-                None => {
-                    let (_, computed) = compute_auto_cues_for_row(&writing, &library, &share, row);
-                    writing.auto_cues.write().insert(track_id.clone(), computed.clone());
-                    computed
-                }
+            let auto_cues = if let Some(cues) = cached { cues } else {
+                let (_, computed) = compute_auto_cues_for_row(&writing, &library, &share, row as usize);
+                writing.auto_cues.write().insert(track_id.clone(), computed.clone());
+                computed
             };
             if auto_cues.is_empty() {
                 skipped_tracks += 1;
