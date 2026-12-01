@@ -17,6 +17,7 @@
 )]
 
 pub mod stages;
+pub mod arrangement;
 pub mod attack;
 pub mod downbeat;
 pub mod key;

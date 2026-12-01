@@ -401,10 +401,35 @@ export interface Backend {
   switchLibrary(masterDb: string): Promise<void>;
 
   /**
-   * Fires after a cue edit with the id of the track whose cues changed.
-   * A deck showing that track refetches its cues; nothing else has to move.
+   * Fires after a cue edit with the id of the track whose cues changed, or
+   * `"*"` after a bulk cue update.
    */
   onCuesChanged(listener: (trackId: string) => void): () => void;
+
+  /**
+   * Fires while scanning all tracks for arrangement-based auto cues.
+   */
+  onAutoCuesProgress?(listener: (progress: AutoCueScanProgress) => void): () => void;
+
+  /** Scans every track in the library for 8 arrangement cue points (preview cache only). */
+  scanAllAutoCues?(force?: boolean): Promise<AutoCueScanProgress>;
+
+  /** Returns the 8 arrangement preview cues for a single track. */
+  getTrackAutoCues?(track: string): Promise<AutoCue[]>;
+
+  /** Paginated list of scanned tracks and their 8 arrangement preview cues. */
+  listAutoCues?(options?: {
+    query?: string;
+    offset?: number;
+    limit?: number;
+    onlyWithoutHotCues?: boolean;
+  }): Promise<AutoCuePage>;
+
+  /** Applies scanned arrangement cues as Hot Cues A-H for selected or all tracks. */
+  applyAutoCues?(options?: {
+    tracks?: string[];
+    onlyWithoutHotCues?: boolean;
+  }): Promise<ApplyAutoCuesResult>;
 
   /**
    * Fires after a grid edit, undo or redo with the id of the track whose
@@ -2151,10 +2176,14 @@ export interface Edits {
    */
   convertMemoryCuesToHot(track: string): Promise<number>;
   /**
-   * Replace hot cues A-H on `track` with up to eight cues (e.g. from phrase
-   * sections), clearing any previous hot cues in pads A-H first.
+   * Replace hot cues A-H on `track` with up to eight cues (e.g. from
+   * arrangement scan or phrase sections), clearing any previous hot cues in
+   * pads A-H first.
    */
-  replaceHotCues(track: string, cues: readonly { positionMs: number; comment: string }[]): Promise<number>;
+  replaceHotCues(
+    track: string,
+    cues: readonly { positionMs: number; comment: string; colorIndex?: number }[],
+  ): Promise<number>;
 
   /**
    * The beat grid. Like the cues, these change one track's analysis and say
@@ -2475,3 +2504,46 @@ export interface DeviceSettings {
 export type JogImageMode = "artwork" | "custom";
 export type JogImageAction = "read" | "import" | "copy" | "delete" | JogImageMode;
 export interface JogImageState { mode: JogImageMode | null; image: string | null; imagePresent?: boolean; imageError?: string | null; }
+
+/** One auto-detected arrangement cue point (pads A-H) ready to preview or apply. */
+export interface AutoCue {
+  letter: string;
+  positionMs: number;
+  comment: string;
+  colorIndex: number;
+  colour: string;
+}
+
+/** One scanned track and its 8 arrangement preview cues. */
+export interface TrackAutoCues {
+  trackId: string;
+  title: string;
+  artist: string;
+  bpmX100: number;
+  durationSec: number;
+  existingHotCues: number;
+  cues: AutoCue[];
+}
+
+/** Paginated list of scanned tracks for the All-Tracks Auto Cues panel. */
+export interface AutoCuePage {
+  items: TrackAutoCues[];
+  totalMatching: number;
+  totalScanned: number;
+  totalLibrary: number;
+  withoutHotCues: number;
+}
+
+/** Progress event emitted while scanning all tracks for arrangement cues. */
+export interface AutoCueScanProgress {
+  scanned: number;
+  total: number;
+  done: boolean;
+}
+
+/** Result of applying auto cues as hot cues across one or more tracks. */
+export interface ApplyAutoCuesResult {
+  appliedTracks: number;
+  totalCues: number;
+  skippedTracks: number;
+}

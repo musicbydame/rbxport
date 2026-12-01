@@ -21,7 +21,7 @@ import { usePress, type Press } from "./usePress";
 import { useEventCallback } from "@/store/useEventCallback";
 import { useTranslation } from "@/i18n";
 
-import type { Cue, DeckId, Phrase, RowDto } from "@/ipc/types";
+import type { AutoCue, Cue, DeckId, Phrase, RowDto } from "@/ipc/types";
 import { getBackend } from "@/ipc/client";
 import { useElementSize } from "@/store/useElementSize";
 import { Artwork } from "@/components/Artwork";
@@ -298,6 +298,8 @@ export interface PlayerProps {
    * and — when this deck is already playing — carry the sound straight into it.
    */
   selectedTrackId?: string | null;
+  /** Increment to open this deck straight into Auto Cues preview mode. */
+  autoPreviewIntent?: number;
   /**
    * rekordbox holds the database. The MEMORY cluster and the list's ✕ are
    * drawn and disabled, with the same reason the menus give.
@@ -902,7 +904,7 @@ export const Player = memo(function Player({
   bars: linkedBars, onBars, jumpSize: linkedJump, onJumpSize,
   publishSync, peerSync, isMaster = false, onMaster, synced = false, syncOn = synced, onSyncToggle, onStartPlaying, onLoadedTrack,
   leaderBpmX100 = null, onPlayingBpm, onKeyShift, onGridNudge, publishGridFollow, readOnly = false,
-  drawing = false,
+  drawing = false, autoPreviewIntent = 0,
 }: PlayerProps) {
   const playback = usePlayback(track?.id ?? null, deck, false, loadIntent);
   useEffect(() => { onLoadedTrack?.(playback.loadedTrack); }, [onLoadedTrack, playback.loadedTrack]);
@@ -1968,10 +1970,65 @@ export const Player = memo(function Player({
 
   // A beat's length, for phrases whose time the grid did not resolve.
   const beatMs = bpmX100 > 0 ? 6_000_000 / bpmX100 : 0;
-  const autoHotCues = useMemo(
-    () => phraseHotCues(phrases, total * 1000, beatMs),
-    [phrases, total, beatMs],
-  );
+  const [scannedAutoCues, setScannedAutoCues] = useState<AutoCue[]>([]);
+  const [previewAutoCues, setPreviewAutoCues] = useState(false);
+
+  // Fetch the 8 arrangement-detected cues for the loaded track.
+  useEffect(() => {
+    setPreviewAutoCues(false);
+    if (!track) {
+      setScannedAutoCues([]);
+      return;
+    }
+    let live = true;
+    void (async () => {
+      try {
+        const backend = await getBackend();
+        const found = await backend.getTrackAutoCues?.(track.id);
+        if (live && found) setScannedAutoCues(found);
+      } catch {
+        if (live) setScannedAutoCues([]);
+      }
+    })();
+    return () => { live = false; };
+  }, [track]);
+
+  // Open straight into preview mode when requested from the All-Tracks scanner.
+  useEffect(() => {
+    if (autoPreviewIntent > 0 && track) {
+      setPreviewAutoCues(true);
+    }
+  }, [autoPreviewIntent, track]);
+
+  const autoHotCues = useMemo<AutoCue[]>(() => {
+    if (scannedAutoCues.length > 0) return scannedAutoCues;
+    // Fallback for test harnesses without `getTrackAutoCues`: use phrases.
+    return phraseHotCues(phrases, total * 1000, beatMs).map((c, idx) => ({
+      letter: PADS[idx] ?? "A",
+      positionMs: c.positionMs,
+      comment: c.comment,
+      colorIndex: 22,
+      colour: "#28E214",
+    }));
+  }, [scannedAutoCues, phrases, total, beatMs]);
+
+  // When previewing auto cues, show the 8 arrangement cues on both waveforms
+  // in place of pads A-H while keeping existing memory cues visible.
+  const displayedCues = useMemo<Cue[]>(() => {
+    if (!previewAutoCues || autoHotCues.length === 0) return cues;
+    const padSet = new Set<string>(PADS);
+    const kept = cues.filter((c) => c.memory || !padSet.has(c.letter));
+    const preview: Cue[] = autoHotCues.slice(0, PADS.length).map((c) => ({
+      id: `preview-${c.letter}`,
+      positionMs: c.positionMs,
+      outMs: 0,
+      letter: c.letter,
+      memory: false,
+      colour: c.colour,
+      comment: c.comment,
+    }));
+    return [...kept, ...preview];
+  }, [previewAutoCues, autoHotCues, cues]);
 
   useEffect(() => {
     publishZoom?.(zoom);
@@ -2510,7 +2567,7 @@ export const Player = memo(function Player({
                   half={viewPrefs.overviewWaveform === "half"}
                 />
               ) : null}
-              <CueMarkers cues={cues} totalMs={total * 1000} loop={playback.loop} />
+              <CueMarkers cues={displayedCues} totalMs={total * 1000} loop={playback.loop} />
               <OverviewTempoMarkers grid={grid} totalMs={total * 1000} />
               <HoverTarget identity={`${track?.id}:${overview.width}:${total}`} enabled={track !== null && total > 0} />
             </div>
@@ -2721,7 +2778,7 @@ export const Player = memo(function Player({
               {gridEditor.fromMs !== null && total > 0 ? (
                 <GridEditBoundary fromMs={gridEditor.fromMs} totalMs={total * 1000} window={window} />
               ) : null}
-              <CueMarkers cues={cues} totalMs={total * 1000} band="detail" window={window} loop={playback.loop} />
+              <CueMarkers cues={displayedCues} totalMs={total * 1000} band="detail" window={window} loop={playback.loop} />
             </div>
             {/* Bars elapsed, printed to the left of the playhead. Its text and
                 its position are both the frame loop's, so React renders it
@@ -3072,7 +3129,81 @@ export const Player = memo(function Player({
         ) : null}
       </div>
       <aside className={styles.side} aria-label="Cue list">
-        {panel === "info" ? (
+        {previewAutoCues && track && autoHotCues.length > 0 ? (
+          <>
+            <div className={styles.previewBanner} data-testid="auto-cues-preview-banner">
+              <span>PREVIEW · {autoHotCues.length} CUES</span>
+              <span className={styles.previewHint}>Click to listen</span>
+            </div>
+            <div className={styles.cueList} data-testid="auto-cues-preview-list">
+              {PADS.map((letter, idx) => {
+                const auto = autoHotCues[idx] ?? null;
+                return (
+                  <div
+                    key={letter}
+                    role="button"
+                    tabIndex={auto ? 0 : -1}
+                    className={styles.cueRow}
+                    aria-label={auto ? `Preview cue ${letter}: ${auto.comment}` : `Empty preview slot ${letter}`}
+                    data-empty={auto ? undefined : ""}
+                    onClick={auto ? () => playback.seek(auto.positionMs / 1000) : undefined}
+                    onKeyDown={auto ? (event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        playback.seek(auto.positionMs / 1000);
+                      }
+                    } : undefined}
+                  >
+                    <span
+                      className={styles.cueChip}
+                      data-set={auto ? "" : undefined}
+                      style={auto ? { ["--cue-colour" as string]: auto.colour } : undefined}
+                    >
+                      {letter}
+                    </span>
+                    {auto ? (
+                      <>
+                        <span className={styles.cueTime}>{splitTime(auto.positionMs / 1000).main}</span>
+                        <span className={styles.cueName}>{auto.comment}</span>
+                      </>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+            <div className={styles.sideTabs}>
+              <button
+                type="button"
+                className={`${styles.sideTab} ${styles.applyCuesButton}`}
+                data-testid="add-as-hot-cues-button"
+                title={tip(hotCueEditReason ?? "Apply these 8 arrangement cues to hot cues A-H")}
+                disabled={!hot.canEdit}
+                onClick={() => writeCue(async (edits) => {
+                  await edits.replaceHotCues(
+                    track.id,
+                    autoHotCues.map((c) => ({
+                      positionMs: c.positionMs,
+                      comment: c.comment,
+                      colorIndex: c.colorIndex,
+                    })),
+                  );
+                  setPreviewAutoCues(false);
+                  setPanel("hotCue");
+                })}
+              >
+                ADD AS HOT CUES
+              </button>
+              <button
+                type="button"
+                className={styles.sideTab}
+                style={{ flex: "0 0 auto", padding: "5px 8px" }}
+                onClick={() => setPreviewAutoCues(false)}
+              >
+                CANCEL
+              </button>
+            </div>
+          </>
+        ) : panel === "info" ? (
           <DeckInfo track={track} details={details} />
         ) : panel === "hotCue" ? (
           /* Eight slots, always: an empty one is a slot you can fill, and
@@ -3257,27 +3388,24 @@ export const Player = memo(function Player({
             ))}
           </div>
         )}
-        {panel !== "info" && track ? (
-          /* Turn up to eight phrase sections (INTRO, CHORUS, DOWN, UP…) into
-             hot cues A-H, replacing the old pads so they are ready for USB
-             export and CDJ playback. */
+        {!previewAutoCues && panel !== "info" && track ? (
+          /* Preview the 8 arrangement-detected cues (Intro, Bass, Break, Fake,
+             Drop, Drop B, Break 2, Drop 2, Outro…) on the waveform & pads first,
+             then press ADD AS HOT CUES to apply them to pads A-H. */
           <div className={styles.sideTabs}>
             <button
               type="button"
               className={styles.sideTab}
+              data-testid="preview-auto-cues-button"
               title={tip(
-                hotCueEditReason
-                  ?? (autoHotCues.length === 0
-                    ? "This track has no phrase sections"
-                    : "Replace hot cues A-H with up to eight phrase sections"),
+                autoHotCues.length === 0
+                  ? "No arrangement cues available for this track"
+                  : "Preview 8 arrangement cue points on the waveform before applying as hot cues",
               )}
-              disabled={!hot.canEdit || autoHotCues.length === 0}
-              onClick={() => writeCue(async (edits) => {
-                await edits.replaceHotCues(track.id, autoHotCues);
-                setPanel("hotCue");
-              })}
+              disabled={autoHotCues.length === 0}
+              onClick={() => setPreviewAutoCues(true)}
             >
-              AUTO HOT CUES
+              PREVIEW AUTO CUES
             </button>
           </div>
         ) : null}

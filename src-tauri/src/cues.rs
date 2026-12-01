@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use rbl_index::Cue;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use rbl_db::write::{CueRevision, CueRow};
@@ -510,17 +510,20 @@ fn conversion_plan(cues: &[Cue]) -> Vec<(char, u32, u32)> {
         .collect()
 }
 
-/// One hot cue to write when replacing pads A-H (e.g. from phrase sections).
+/// One hot cue to write when replacing pads A-H (e.g. from arrangement scan or phrase sections).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HotCueSpec {
     pub position_ms: u32,
     #[serde(default)]
     pub comment: String,
+    #[serde(default)]
+    pub color_index: Option<u8>,
 }
 
 /// The `djmdCue.Kind` values for hot cue pads A-H (4 is the active memory loop).
 const HOT_PAD_KINDS: [u8; 8] = [1, 2, 3, 5, 6, 7, 8, 9];
+const HOT_PAD_LETTERS: [&str; 8] = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
 /// Replaces pads A-H with up to eight hot cues in one recorded revision.
 ///
@@ -558,6 +561,9 @@ pub fn replace_hot_cues_recorded(
         let comment = spec.comment.trim();
         if !comment.is_empty() {
             writer.set_cue_comment(&cue_id, comment).map_err(write_error)?;
+        }
+        if let Some(color) = spec.color_index {
+            writer.set_cue_colour(&cue_id, Some(color)).map_err(write_error)?;
         }
         made += 1;
     }
@@ -603,6 +609,480 @@ pub async fn replace_hot_cues<R: tauri::Runtime>(
         announce_history(&app, &state);
     }
     Ok(made)
+}
+
+/// Maps our semantic hot-cue `ColorTableIndex` values to CSS hex strings so
+/// the frontend can render accurate preview markers before writing to the DB.
+fn auto_cue_css(color_index: u8) -> &'static str {
+    match color_index {
+        49 => "#DE44CF",
+        56 => "#B432FF",
+        60 => "#AA72FF",
+        62 => "#6473FF",
+        1 => "#305AFF",
+        3 => "#508CFF",
+        9 => "#00E0FF",
+        15 => "#19A08C",
+        18 => "#10B176",
+        22 => "#28E214",
+        26 => "#A5E116",
+        30 => "#B4BE04",
+        32 => "#C3AF04",
+        38 => "#E0641B",
+        41 => "#E02823",
+        46 => "#F51E8C",
+        _ => "#28E214",
+    }
+}
+
+/// One auto-detected arrangement cue point (for preview or batch apply).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoCueDto {
+    pub letter: String,
+    pub position_ms: u32,
+    pub comment: String,
+    pub color_index: u8,
+    pub colour: String,
+}
+
+/// One scanned track and its 8 previewable arrangement cue points.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackAutoCuesDto {
+    pub track_id: String,
+    pub title: String,
+    pub artist: String,
+    pub bpm_x100: u32,
+    pub duration_sec: u32,
+    pub existing_hot_cues: u32,
+    pub cues: Vec<AutoCueDto>,
+}
+
+/// Paginated response for the All-Tracks Auto Cues preview list.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoCuePageDto {
+    pub items: Vec<TrackAutoCuesDto>,
+    pub total_matching: u32,
+    pub total_scanned: u32,
+    pub total_library: u32,
+    pub without_hot_cues: u32,
+}
+
+/// Progress snapshot emitted during `scan_all_auto_cues`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoCueScanProgressDto {
+    pub scanned: u32,
+    pub total: u32,
+    pub done: bool,
+}
+
+/// Summary of applying auto cues as hot cues across one or more tracks.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyAutoCuesResultDto {
+    pub applied_tracks: u32,
+    pub total_cues: u32,
+    pub skipped_tracks: u32,
+}
+
+/// Reads the beat grid and best available waveform from a track's ANLZ files
+/// beside `dat_path`, then runs arrangement detection.
+fn compute_auto_cues_from_anlz(
+    dat_path: Option<&std::path::Path>,
+    duration_ms: u32,
+    bpm_x100: u32,
+) -> Vec<AutoCueDto> {
+    let mut beats: Vec<rbl_analysis::arrangement::ArrangementBeat> = Vec::new();
+    let mut frames: Vec<rbl_analysis::arrangement::BandFrame> = Vec::new();
+
+    if let Some(dat) = dat_path {
+        if let Ok(anlz_dat) = rbl_anlz::Anlz::read(dat) {
+            if let Some(grid) = anlz_dat.beat_grid() {
+                beats = grid
+                    .into_iter()
+                    .map(|b| rbl_analysis::arrangement::ArrangementBeat {
+                        beat_number: b.beat_number,
+                        time_ms: b.time_ms,
+                    })
+                    .collect();
+            }
+            // Prefer 3-band waveforms in `.2EX` (`PWV6` overview, then `PWV7`).
+            let two_ex = rbl_anlz::sibling(dat, "2EX");
+            if let Ok(anlz_2ex) = rbl_anlz::Anlz::read(&two_ex) {
+                if let Some((_, data)) = anlz_2ex.waveform(b"PWV6") {
+                    frames = rbl_analysis::arrangement::frames_from_bands(data);
+                } else if let Some((_, data)) = anlz_2ex.waveform(b"PWV7") {
+                    frames = rbl_analysis::arrangement::frames_from_bands(data);
+                }
+            }
+            // Fallback to colour / mono waveforms in `.EXT`.
+            if frames.is_empty() {
+                let ext = rbl_anlz::sibling(dat, "EXT");
+                if let Ok(anlz_ext) = rbl_anlz::Anlz::read(&ext) {
+                    if let Some((_, data)) = anlz_ext.waveform(b"PWV4") {
+                        frames = rbl_analysis::arrangement::frames_from_pwv4(data);
+                    } else if let Some((_, data)) = anlz_ext.waveform(b"PWV5") {
+                        frames = rbl_analysis::arrangement::frames_from_pwv5(data);
+                    } else if let Some((_, data)) = anlz_ext.waveform(b"PWV3") {
+                        frames = rbl_analysis::arrangement::frames_from_mono(data);
+                    }
+                }
+            }
+            // Final fallback: mono overview in `.DAT`.
+            if frames.is_empty() {
+                if let Some((_, data)) = anlz_dat.waveform(b"PWAV") {
+                    frames = rbl_analysis::arrangement::frames_from_mono(data);
+                }
+            }
+        }
+    }
+
+    // If the library row has 0 duration, infer from the last beat.
+    let effective_duration_ms = if duration_ms > 0 {
+        duration_ms
+    } else {
+        beats.last().map_or(0, |b| b.time_ms.saturating_add(2_000))
+    };
+
+    let detected = rbl_analysis::arrangement::detect_arrangement_cues(
+        &frames,
+        &beats,
+        effective_duration_ms,
+        bpm_x100,
+    );
+
+    detected
+        .into_iter()
+        .zip(HOT_PAD_LETTERS)
+        .map(|(cue, letter)| AutoCueDto {
+            letter: letter.to_owned(),
+            position_ms: cue.position_ms,
+            comment: cue.label,
+            color_index: cue.color_index,
+            colour: auto_cue_css(cue.color_index).to_owned(),
+        })
+        .collect()
+}
+
+fn compute_auto_cues_for_row(
+    state: &AppState,
+    library: &rbl_index::Library,
+    share: &std::path::Path,
+    row: usize,
+) -> (String, Vec<AutoCueDto>) {
+    let track_id = library.ids[row].to_string();
+    let duration_ms = library.length_sec[row].saturating_mul(1_000);
+    let bpm_x100 = library.bpm_x100[row];
+    let analysis_path = state.analysis_path_of(library, row, &track_id);
+    let dat_path = (!analysis_path.is_empty())
+        .then(|| rbl_anlz::resolve(share, &analysis_path));
+    let cues = compute_auto_cues_from_anlz(dat_path.as_deref(), duration_ms, bpm_x100);
+    (track_id, cues)
+}
+
+/// Scans every track in the loaded library and caches 8 arrangement-based cue
+/// points per track for preview. Does NOT modify the database until the user
+/// clicks "Add as Hot Cues".
+#[tauri::command]
+pub async fn scan_all_auto_cues<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, Arc<AppState>>,
+    force: Option<bool>,
+) -> AppResult<AutoCueScanProgressDto> {
+    let library = state.library()?;
+    let share = state.share_root();
+    let force = force.unwrap_or(false);
+    let state_bg = Arc::clone(&state);
+    let app_bg = app.clone();
+
+    blocking("scan_all_auto_cues", move || {
+        let total = u32::try_from(library.ids.len()).unwrap_or(u32::MAX);
+        if force {
+            state_bg.auto_cues.write().clear();
+        }
+        let existing_keys: std::collections::HashSet<String> = if force {
+            std::collections::HashSet::new()
+        } else {
+            state_bg.auto_cues.read().keys().cloned().collect()
+        };
+
+        let mut scanned: u32 = 0;
+        let mut batch: Vec<(String, Vec<AutoCueDto>)> = Vec::with_capacity(64);
+
+        for row in 0..library.ids.len() {
+            let id_str = library.ids[row].to_string();
+            if !existing_keys.contains(&id_str) {
+                let (_, cues) = compute_auto_cues_for_row(&state_bg, &library, &share, row);
+                batch.push((id_str, cues));
+            }
+            scanned += 1;
+
+            if batch.len() >= 64 {
+                let mut cache = state_bg.auto_cues.write();
+                for (id, cues) in batch.drain(..) {
+                    cache.insert(id, cues);
+                }
+                drop(cache);
+                let _ = tauri::Emitter::emit(
+                    &app_bg,
+                    "auto-cues:progress",
+                    AutoCueScanProgressDto { scanned, total, done: false },
+                );
+            }
+        }
+
+        if !batch.is_empty() {
+            let mut cache = state_bg.auto_cues.write();
+            for (id, cues) in batch.drain(..) {
+                cache.insert(id, cues);
+            }
+        }
+
+        let summary = AutoCueScanProgressDto { scanned: total, total, done: true };
+        let _ = tauri::Emitter::emit(&app_bg, "auto-cues:progress", summary.clone());
+        Ok(summary)
+    })
+    .await
+}
+
+/// Returns the 8 arrangement-based preview cue points for one track, computing
+/// and caching them immediately if the background scan has not reached it yet.
+#[tauri::command]
+pub async fn get_track_auto_cues(
+    state: State<'_, Arc<AppState>>,
+    track: String,
+) -> AppResult<Vec<AutoCueDto>> {
+    if let Some(cached) = state.auto_cues.read().get(&track).cloned() {
+        return Ok(cached);
+    }
+    let library = state.library()?;
+    let share = state.share_root();
+    let state_bg = Arc::clone(&state);
+    blocking("get_track_auto_cues", move || {
+        let Some(row) = library.row_of(&track).map(|r| r as usize) else {
+            return Ok(Vec::new());
+        };
+        let (_, cues) = compute_auto_cues_for_row(&state_bg, &library, &share, row);
+        state_bg.auto_cues.write().insert(track, cues.clone());
+        Ok(cues)
+    })
+    .await
+}
+
+/// Returns a paginated slice of scanned tracks and their 8 preview cues for
+/// the All-Tracks Auto Cues panel.
+#[tauri::command]
+pub async fn list_auto_cues(
+    state: State<'_, Arc<AppState>>,
+    query: Option<String>,
+    offset: Option<u32>,
+    limit: Option<u32>,
+    only_without_hot_cues: Option<bool>,
+) -> AppResult<AutoCuePageDto> {
+    let library = state.library()?;
+    let state_bg = Arc::clone(&state);
+    let q = query.unwrap_or_default().trim().to_lowercase();
+    let offset = offset.unwrap_or(0) as usize;
+    let limit = limit.unwrap_or(50).clamp(1, 100) as usize;
+    let only_empty = only_without_hot_cues.unwrap_or(false);
+
+    blocking("list_auto_cues", move || {
+        let cache = state_bg.auto_cues.read();
+        let total_library = u32::try_from(library.ids.len()).unwrap_or(u32::MAX);
+        let total_scanned = u32::try_from(cache.len()).unwrap_or(u32::MAX);
+
+        let mut total_matching: u32 = 0;
+        let mut without_hot_cues: u32 = 0;
+        let mut items: Vec<TrackAutoCuesDto> = Vec::with_capacity(limit);
+
+        for row in 0..library.ids.len() {
+            let track_id = library.ids[row].to_string();
+            let Some(cues) = cache.get(&track_id) else { continue };
+            if cues.is_empty() {
+                continue;
+            }
+            let existing_hot = library
+                .cues_of(row as rbl_index::Row)
+                .iter()
+                .filter(|c| !c.is_memory() && c.hot_letter().is_some_and(|ch| ('A'..='H').contains(&ch)))
+                .count() as u32;
+            if existing_hot == 0 {
+                without_hot_cues += 1;
+            }
+            if only_empty && existing_hot > 0 {
+                continue;
+            }
+            let title = library.title.get(row);
+            let artist_id = library.artist[row];
+            let artist = if artist_id == rbl_index::NO_ID {
+                ""
+            } else {
+                library.artists.name(artist_id)
+            };
+            if !q.is_empty()
+                && !title.to_lowercase().contains(&q)
+                && !artist.to_lowercase().contains(&q)
+            {
+                continue;
+            }
+
+            let idx = total_matching as usize;
+            total_matching += 1;
+            if idx >= offset && items.len() < limit {
+                items.push(TrackAutoCuesDto {
+                    track_id,
+                    title: title.to_owned(),
+                    artist: artist.to_owned(),
+                    bpm_x100: library.bpm_x100[row],
+                    duration_sec: library.length_sec[row],
+                    existing_hot_cues: existing_hot,
+                    cues: cues.clone(),
+                });
+            }
+        }
+
+        Ok(AutoCuePageDto {
+            items,
+            total_matching,
+            total_scanned,
+            total_library,
+            without_hot_cues,
+        })
+    })
+    .await
+}
+
+/// Applies scanned arrangement cues as Hot Cues A–H for either the specified
+/// track IDs or every scanned track in the library, in a single writer open.
+#[tauri::command]
+pub async fn apply_auto_cues<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, Arc<AppState>>,
+    tracks: Option<Vec<String>>,
+    only_without_hot_cues: Option<bool>,
+) -> AppResult<ApplyAutoCuesResultDto> {
+    let library = state.library()?;
+    let share = state.share_root();
+    let only_empty = only_without_hot_cues.unwrap_or(false);
+    let writing = Arc::clone(&state);
+
+    let (result, changed_ids) = blocking("apply_auto_cues", move || {
+        let target_ids: Vec<String> = match tracks {
+            Some(ids) => ids,
+            None => library.ids.iter().map(ToString::to_string).collect(),
+        };
+
+        // Resolve cue specs for each target track before acquiring the write gate.
+        let mut plan: Vec<(String, Vec<HotCueSpec>)> = Vec::new();
+        let mut skipped_tracks: u32 = 0;
+
+        for track_id in target_ids {
+            let Some(row) = library.row_of(&track_id).map(|r| r as usize) else {
+                skipped_tracks += 1;
+                continue;
+            };
+            if only_empty {
+                let has_hot = library
+                    .cues_of(row as rbl_index::Row)
+                    .iter()
+                    .any(|c| !c.is_memory() && c.hot_letter().is_some_and(|ch| ('A'..='H').contains(&ch)));
+                if has_hot {
+                    skipped_tracks += 1;
+                    continue;
+                }
+            }
+            let cached = writing.auto_cues.read().get(&track_id).cloned();
+            let auto_cues = match cached {
+                Some(cues) => cues,
+                None => {
+                    let (_, computed) = compute_auto_cues_for_row(&writing, &library, &share, row);
+                    writing.auto_cues.write().insert(track_id.clone(), computed.clone());
+                    computed
+                }
+            };
+            if auto_cues.is_empty() {
+                skipped_tracks += 1;
+                continue;
+            }
+            let specs: Vec<HotCueSpec> = auto_cues
+                .into_iter()
+                .map(|c| HotCueSpec {
+                    position_ms: c.position_ms,
+                    comment: c.comment,
+                    color_index: Some(c.color_index),
+                })
+                .collect();
+            plan.push((track_id, specs));
+        }
+
+        if plan.is_empty() {
+            return Ok((
+                ApplyAutoCuesResultDto {
+                    applied_tracks: 0,
+                    total_cues: 0,
+                    skipped_tracks,
+                },
+                Vec::new(),
+            ));
+        }
+
+        let _gate = writing.edit_gate.lock();
+        let mut applied_tracks: u32 = 0;
+        let mut total_cues: u32 = 0;
+        let mut changed_ids: Vec<String> = Vec::with_capacity(plan.len());
+
+        let write_outcome: AppResult<()> = match writing.write_history_then(
+            |writer| {
+                for (track_id, specs) in &plan {
+                    match replace_hot_cues_recorded(writer, track_id, specs) {
+                        Ok((made, _rev)) => {
+                            if made > 0 {
+                                applied_tracks += 1;
+                                total_cues += made;
+                                changed_ids.push(track_id.clone());
+                            }
+                        }
+                        Err(_) => {
+                            skipped_tracks += 1;
+                        }
+                    }
+                }
+                Ok(Ok(()))
+            },
+            |_, applied| Ok(applied),
+        ) {
+            Ok(applied) => applied,
+            Err(refused) => Err(write_error(refused)),
+        };
+        write_outcome?;
+
+        let db = writing.open_read_only().map_err(write_error)?;
+        for track_id in &changed_ids {
+            let _ = rbl_index::reload_cues_of(&db, &library, track_id);
+        }
+
+        Ok((
+            ApplyAutoCuesResultDto {
+                applied_tracks,
+                total_cues,
+                skipped_tracks,
+            },
+            changed_ids,
+        ))
+    })
+    .await?;
+
+    // Notify decks showing any of the updated tracks.
+    for track_id in changed_ids.iter().take(32) {
+        let _ = tauri::Emitter::emit(&app, "cues:changed", track_id);
+    }
+    if changed_ids.len() > 32 {
+        let _ = tauri::Emitter::emit(&app, "cues:changed", "*");
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -1149,7 +1629,7 @@ mod tests {
 
         // Replace with 10 phrase sections: only the first 8 land on A-H, replacing the old ones.
         let specs: Vec<HotCueSpec> = (0..10)
-            .map(|i| HotCueSpec { position_ms: (i + 1) * 10_000, comment: format!("PHRASE {}", i + 1) })
+            .map(|i| HotCueSpec { position_ms: (i + 1) * 10_000, comment: format!("PHRASE {}", i + 1), color_index: None })
             .collect();
         let (made, revision) = replace_hot_cues_recorded(&mut f.writer, &track, &specs).unwrap();
         assert_eq!(made, 8);

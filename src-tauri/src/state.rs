@@ -63,6 +63,9 @@ pub struct AppState {
     drawing: parking_lot::Mutex<HashMap<String, Arc<rbl_analysis::waveform::Waveform>>>,
     /// The tracks the track list colours as played (#540).
     played: PlayedMarks,
+    /// Cached arrangement-based auto cues (pads A–H) scanned per track id,
+    /// ready to preview before applying as hot cues.
+    pub(crate) auto_cues: RwLock<HashMap<String, Vec<crate::cues::AutoCueDto>>>,
 }
 
 /// What rekordbox 7.2.19 colours green in its track list, held for the life
@@ -315,6 +318,7 @@ impl AppState {
             fresh_analysis: parking_lot::Mutex::new(HashMap::new()),
             drawing: parking_lot::Mutex::new(HashMap::new()),
             played: PlayedMarks::default(),
+            auto_cues: RwLock::new(HashMap::new()),
         }
     }
 

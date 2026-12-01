@@ -16,6 +16,7 @@ import type {
   LinkStatus, MissingExportFile, MissingTrack, MissingTracks, PreviewState, UnanalysedTracks, ReferenceStickSettings, RelocateReport, RowDto, ScriptRequest, Tick,
   TreeNode, ViewHandle,
   SelectionDetails, TrackDetails, TrackLookups, RelatedPlaylist,
+  ApplyAutoCuesResult, AutoCue, AutoCuePage, AutoCueScanProgress,
 } from "./types";
 import { tauriInvoke } from "./invoke";
 
@@ -470,6 +471,21 @@ async function realBackend(): Promise<Backend> {
     databaseDrives: () => invoke<DatabaseDrive[]>("database_drives"),
     switchLibrary: (masterDb) => invoke<void>("switch_library", { masterDb }),
     onCuesChanged: (listener) => subscribe<string>("cues:changed", listener),
+    onAutoCuesProgress: (listener) => subscribe<AutoCueScanProgress>("auto-cues:progress", listener),
+    scanAllAutoCues: (force) => invoke<AutoCueScanProgress>("scan_all_auto_cues", { force: force ?? false }),
+    getTrackAutoCues: (track) => invoke<AutoCue[]>("get_track_auto_cues", { track }),
+    listAutoCues: (options) =>
+      invoke<AutoCuePage>("list_auto_cues", {
+        query: options?.query ?? null,
+        offset: options?.offset ?? 0,
+        limit: options?.limit ?? 50,
+        onlyWithoutHotCues: options?.onlyWithoutHotCues ?? false,
+      }),
+    applyAutoCues: (options) =>
+      invoke<ApplyAutoCuesResult>("apply_auto_cues", {
+        tracks: options?.tracks ?? null,
+        onlyWithoutHotCues: options?.onlyWithoutHotCues ?? false,
+      }),
     onGridChanged: (listener) => subscribe<string>("grid:changed", listener),
     onAnalysisChanged: (listener) => subscribe<string>("analysis:changed", listener),
     onAnalysisProgress: (listener) => subscribe<string>("analysis:progress", listener),

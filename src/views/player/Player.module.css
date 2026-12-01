@@ -1288,6 +1288,36 @@ button.cueDelete:disabled { color: var(--c-icon-off); }
   border-color: var(--c-tab-active);
   color: var(--c-icon-on);
 }
+.applyCuesButton {
+  background: var(--c-accent, #f25e0d);
+  border-color: var(--c-accent, #f25e0d);
+  color: #fff;
+  cursor: pointer;
+}
+.applyCuesButton:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.applyCuesButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.previewBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--c-accent, #f25e0d) 18%, var(--c-panel));
+  border-bottom: 1px solid color-mix(in srgb, var(--c-accent, #f25e0d) 45%, var(--c-outline));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--c-text);
+}
+.previewHint {
+  font-weight: 500;
+  opacity: 0.75;
+  letter-spacing: 0;
+}
 
 
 /* A track being dragged over the deck is not marked on the sleeve: rekordbox

@@ -1627,13 +1627,14 @@ export function createMockBackend(options: MockOptions = {}): Backend {
       for (const spec of incoming.slice(0, pads.length)) {
         const letter = pads[made]!;
         const comment = spec.comment.trim();
+        const colour = spec.colorIndex !== undefined ? (HOT_CSS_MAP[spec.colorIndex] ?? NO_COLOUR) : NO_COLOUR;
         cues.push({
           id: `cue-${nextCueId++}`,
           positionMs: spec.positionMs,
           outMs: 0,
           letter,
           memory: false,
-          colour: NO_COLOUR,
+          colour,
           ...(comment ? { comment } : {}),
         });
         made += 1;
@@ -1873,6 +1874,34 @@ export function createMockBackend(options: MockOptions = {}): Backend {
   const cueStore = new Map<string, Cue[]>();
   let nextCueId = 1;
   const cueListeners = new Set<(trackId: string) => void>();
+  const autoCueProgressListeners = new Set<(progress: import("./types").AutoCueScanProgress) => void>();
+  const autoCueStore = new Map<string, import("./types").AutoCue[]>();
+  const HOT_CSS_MAP: Record<number, string> = {
+    49: "#DE44CF", 56: "#B432FF", 60: "#AA72FF", 62: "#6473FF",
+    1: "#305AFF", 3: "#508CFF", 9: "#00E0FF", 15: "#19A08C",
+    18: "#10B176", 22: "#28E214", 26: "#A5E116", 30: "#B4BE04",
+    32: "#C3AF04", 38: "#E0641B", 41: "#E02823", 46: "#F51E8C",
+  };
+  const mockArrangementCues = (durationMs: number): import("./types").AutoCue[] => {
+    if (durationMs < 4000) return [];
+    const template: [string, number, number, string][] = [
+      ["Intro", 0.0, 9, "#00E0FF"],
+      ["Bass", 0.08, 56, "#B432FF"],
+      ["Break", 0.22, 3, "#508CFF"],
+      ["Drop", 0.34, 41, "#E02823"],
+      ["Drop B", 0.48, 38, "#E0641B"],
+      ["Break 2", 0.62, 3, "#508CFF"],
+      ["Drop 2", 0.74, 41, "#E02823"],
+      ["Outro", 0.88, 22, "#28E214"],
+    ];
+    return template.map(([comment, frac, colorIndex, colour], i) => ({
+      letter: "ABCDEFGH"[i]!,
+      positionMs: Math.round(durationMs * frac),
+      comment,
+      colorIndex,
+      colour,
+    }));
+  };
   const cuesOf = (trackId: string): Cue[] => {
     const held = cueStore.get(trackId);
     if (held) return held;
@@ -3770,6 +3799,92 @@ export function createMockBackend(options: MockOptions = {}): Backend {
     onCuesChanged: (listener) => {
       cueListeners.add(listener);
       return () => cueListeners.delete(listener);
+    },
+    onAutoCuesProgress: (listener) => {
+      autoCueProgressListeners.add(listener);
+      return () => autoCueProgressListeners.delete(listener);
+    },
+    scanAllAutoCues: (force) => {
+      if (force) autoCueStore.clear();
+      for (const row of all) {
+        if (!autoCueStore.has(row.id)) {
+          autoCueStore.set(row.id, mockArrangementCues(row.durationSec * 1000));
+        }
+      }
+      const summary = { scanned: all.length, total: all.length, done: true };
+      for (const listener of autoCueProgressListeners) listener(summary);
+      return wait(summary);
+    },
+    getTrackAutoCues: (track) => {
+      const existing = autoCueStore.get(track);
+      if (existing) return wait(existing);
+      const row = all.find((r) => r.id === track);
+      const cues = row ? mockArrangementCues(row.durationSec * 1000) : [];
+      if (cues.length > 0) autoCueStore.set(track, cues);
+      return wait(cues);
+    },
+    listAutoCues: (options) => {
+      const q = (options?.query ?? "").trim().toLowerCase();
+      const offset = options?.offset ?? 0;
+      const limit = options?.limit ?? 50;
+      const onlyEmpty = options?.onlyWithoutHotCues ?? false;
+      let withoutHotCues = 0;
+      const matching: import("./types").TrackAutoCues[] = [];
+      for (const row of all) {
+        const cues = autoCueStore.get(row.id);
+        if (!cues || cues.length === 0) continue;
+        const existingHotCues = cuesOf(row.id).filter((c) => !c.memory && "ABCDEFGH".includes(c.letter)).length;
+        if (existingHotCues === 0) withoutHotCues += 1;
+        if (onlyEmpty && existingHotCues > 0) continue;
+        if (q && !row.title.toLowerCase().includes(q) && !row.artist.toLowerCase().includes(q)) continue;
+        matching.push({
+          trackId: row.id,
+          title: row.title,
+          artist: row.artist,
+          bpmX100: row.bpmX100,
+          durationSec: row.durationSec,
+          existingHotCues,
+          cues,
+        });
+      }
+      return wait({
+        items: matching.slice(offset, offset + limit),
+        totalMatching: matching.length,
+        totalScanned: autoCueStore.size,
+        totalLibrary: all.length,
+        withoutHotCues,
+      });
+    },
+    applyAutoCues: async (options) => {
+      const ids = options?.tracks ?? all.map((r) => r.id);
+      const onlyEmpty = options?.onlyWithoutHotCues ?? false;
+      let appliedTracks = 0;
+      let totalCues = 0;
+      let skippedTracks = 0;
+      for (const id of ids) {
+        const existingHot = cuesOf(id).filter((c) => !c.memory && "ABCDEFGH".includes(c.letter)).length;
+        if (onlyEmpty && existingHot > 0) {
+          skippedTracks += 1;
+          continue;
+        }
+        const row = all.find((r) => r.id === id);
+        const cues = autoCueStore.get(id) ?? (row ? mockArrangementCues(row.durationSec * 1000) : []);
+        if (cues.length === 0) {
+          skippedTracks += 1;
+          continue;
+        }
+        autoCueStore.set(id, cues);
+        const made = await edits.replaceHotCues(id, cues.map((c) => ({
+          positionMs: c.positionMs,
+          comment: c.comment,
+          colorIndex: c.colorIndex,
+        })));
+        if (made > 0) {
+          appliedTracks += 1;
+          totalCues += made;
+        }
+      }
+      return { appliedTracks, totalCues, skippedTracks };
     },
     onGridChanged: (listener) => {
       gridListeners.add(listener);

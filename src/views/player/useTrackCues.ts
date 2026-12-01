@@ -69,7 +69,7 @@ export function useTrackCues(
       // Subscribed before the first fetch lands, so an edit made in the gap
       // is not missed.
       stopCues = backend.onCuesChanged((changed) => {
-        if (changed === id) void fetch();
+        if (changed === id || changed === "*") void fetch();
       });
       stopLibrary = backend.onLibraryChanged(() => {
         void fetch();
