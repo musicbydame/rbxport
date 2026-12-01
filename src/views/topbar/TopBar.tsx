@@ -54,6 +54,12 @@ export interface TopBarProps {
   /** How much of the window the deck takes. rekordbox puts this at the left. */
   layout?: PlayerLayout;
   onLayoutChange?: (layout: PlayerLayout) => void;
+  /** Opens the All-Tracks Auto Cues scanner & preview panel. */
+  onOpenAutoCues?: () => void;
+  /** Label shown on the Auto Cues button (e.g. scan progress or count). */
+  autoCuesLabel?: string;
+  /** Scan progress, 0 to 1, while a library-wide auto cue scan runs; null when idle. */
+  autoCuesProgress?: number | null;
 }
 
 /** 0 to 1, and never a NaN: a NaN width is a bar that does not draw. */
@@ -72,11 +78,39 @@ export function TopBar({
   audioLoad,
   layout = "one",
   onLayoutChange,
+  onOpenAutoCues,
+  autoCuesLabel,
+  autoCuesProgress = null,
 }: TopBarProps) {
   const filled = clamp(level);
   return (
     <header className={styles.topBar}>
       <LayoutMenu layout={layout} onChange={onLayoutChange} />
+
+      {onOpenAutoCues ? (
+        <button
+          type="button"
+          className={styles.autoCuesBtn}
+          data-testid="topbar-auto-cues"
+          title="Scan all tracks for 8 arrangement cue points, preview them, and add as hot cues"
+          onClick={onOpenAutoCues}
+        >
+          {autoCuesLabel ?? "AUTO CUES"}
+          {autoCuesProgress !== null ? (
+            <span
+              className={styles.autoCuesProgress}
+              role="progressbar"
+              aria-label="Auto cue scan"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(clamp(autoCuesProgress) * 100)}
+              data-testid="topbar-auto-cues-progress"
+            >
+              <span style={{ width: `${clamp(autoCuesProgress) * 100}%` }} />
+            </span>
+          ) : null}
+        </button>
+      ) : null}
 
       <span className={styles.spacer} />
 

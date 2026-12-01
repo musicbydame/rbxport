@@ -355,4 +355,35 @@
   width: var(--s-player-simple-star-pitch);
 }
 .starIcon { height: var(--s-player-simple-star-h); }
-.fieldRow { height: 1px; background: var(--c-panel); }
+.fieldRow {
+  flex: 1;
+  border-top: 1px solid var(--c-panel);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 2px 4px;
+}
+.autoBtn {
+  border: 1px solid var(--c-outline);
+  border-radius: 2px;
+  background: var(--c-panel);
+  color: var(--c-text);
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.autoBtn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.autoBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.autoApply {
+  background: var(--c-accent, #f25e0d);
+  border-color: var(--c-accent, #f25e0d);
+  color: #fff;
+}

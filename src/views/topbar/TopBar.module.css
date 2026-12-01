@@ -8,6 +8,44 @@
 }
 .spacer { flex: 1; }
 
+.autoCuesBtn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--c-accent, #f25e0d) 55%, var(--c-outline, #444));
+  background: color-mix(in srgb, var(--c-accent, #f25e0d) 16%, var(--c-panel, #222));
+  color: var(--c-text, #eee);
+  font-size: var(--f-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* A hairline along the button's bottom edge, filling as the scan runs. */
+.autoCuesProgress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--c-accent, #f25e0d) 20%, transparent);
+  pointer-events: none;
+}
+.autoCuesProgress > span {
+  display: block;
+  height: 100%;
+  background: var(--c-accent, #f25e0d);
+  transition: width 120ms linear;
+}
+.autoCuesBtn:hover {
+  background: color-mix(in srgb, var(--c-accent, #f25e0d) 28%, var(--c-panel, #222));
+}
+
 .clock { font-size: var(--f-size-sm); font-weight: 700; color: var(--c-icon-on); font-variant-numeric: tabular-nums; }
 
 /* The level meter: a thin horizontal track with a filled left portion, which

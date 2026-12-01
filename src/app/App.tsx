@@ -31,7 +31,7 @@ import type { TrackSearchField } from "@/lib/search";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { droppedFilePaths, getBackend, subscribeNativeFileDrops } from "@/ipc/client";
 import type {
-  Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, RowDto, SortColumn, TrackField, TreeNode, ViewSpec,
+  AutoCueScanProgress, Backend, DeckId, DeckTick, Device, ImportReport, LibraryProblem, LibrarySummary, RowDto, SortColumn, TrackAutoCues, TrackField, TreeNode, ViewSpec,
 } from "@/ipc/types";
 import { TREE_ROOT } from "@/ipc/types";
 import { TrackTable, type TrackDrag } from "@/views/browser/TrackTable";
@@ -39,6 +39,7 @@ import { watchDetailWaveforms } from "@/lib/detailWaveformCache";
 import { clearWaveformPreviewCache } from "@/views/browser/WaveformPreview";
 import { TreeView } from "@/views/tree/TreeView";
 import { ConnectedTopBar } from "@/views/topbar/TopBar";
+import { AutoCuesDialog } from "@/views/cues/AutoCuesDialog";
 import { StatusBar } from "@/views/statusbar/StatusBar";
 import { LinkDeckStrip } from "@/views/statusbar/LinkDeckStrip";
 import styles from "./App.module.css";
@@ -277,6 +278,11 @@ function AppBody() {
   // before the library is read, which fails, and the deck would open on an
   // error over something nobody asked to hear.
   const [playerTrack, setPlayerTrack] = useState<RowDto | null>(null);
+  const [autoCuesOpen, setAutoCuesOpen] = useState(false);
+  const [autoCueScan, setAutoCueScan] = useState<AutoCueScanProgress | null>(null);
+  const [autoCueScanning, setAutoCueScanning] = useState(false);
+  const [autoPreviewIntent, setAutoPreviewIntent] = useState<{ trackId: string; n: number } | null>(null);
+  const autoCueScanStarted = useRef(false);
   // Deck B, which only exists in the two-player layouts. Loaded by dropping a
   // track on it: the browser's selection drives deck A alone, or picking
   // through a playlist would keep replacing whatever B was cued to.
@@ -3311,6 +3317,88 @@ function AppBody() {
   const openViewSettings = useCallback(() => openPreferences("view"), [openPreferences]);
   const ejectA = useCallback(() => { loadRequest.current.a++; setPlayerTrack(null); }, []);
   const ejectB = useCallback(() => { loadRequest.current.b++; setPlayerTrackB(null); }, []);
+
+  const triggerAutoCueScan = useCallback((force = false) => {
+    setAutoCueScanning(true);
+    // The last scan's "done" counts would draw a full bar until the first progress event.
+    setAutoCueScan(null);
+    void (async () => {
+      try {
+        const backend = await getBackend();
+        const res = await backend.scanAllAutoCues?.(force);
+        if (res) setAutoCueScan(res);
+      } catch {
+        // Ignore background scan errors (e.g. when no library is loaded yet).
+      } finally {
+        setAutoCueScanning(false);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    let stop: (() => void) | undefined;
+    void (async () => {
+      const backend = await getBackend();
+      if (!live) return;
+      stop = backend.onAutoCuesProgress?.((progress) => {
+        if (!live) return;
+        setAutoCueScan(progress);
+        if (progress.done) setAutoCueScanning(false);
+      });
+    })();
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, []);
+
+  // The first library-wide scan waits for the panel: reading every track's ANLZ
+  // files at launch competed with library load and waveform drawing. A deck
+  // still computes its own track's cues on load.
+  const openAutoCues = useCallback(() => {
+    setAutoCuesOpen(true);
+    if (summary === null || autoCueScanStarted.current) return;
+    autoCueScanStarted.current = true;
+    triggerAutoCueScan(false);
+  }, [summary, triggerAutoCueScan]);
+  const closeAutoCues = useCallback(() => setAutoCuesOpen(false), []);
+
+  const previewAutoCueTrack = useCallback((item: TrackAutoCues) => {
+    setAutoCuesOpen(false);
+    if (deckCount(layout) === 0) setLayout("one");
+    const row: RowDto = {
+      id: item.trackId,
+      trackNo: 0,
+      title: item.title,
+      artist: item.artist,
+      album: "",
+      genre: "",
+      label: "",
+      key: "",
+      bpmX100: item.bpmX100,
+      durationSec: item.durationSec,
+      rating: 0,
+      comment: "",
+      dateAdded: "",
+      releaseDate: "",
+      analysed: 1,
+      artworkHue: 0,
+      hasArtwork: false,
+      memoryCues: [],
+      hotCues: [],
+    };
+    void loadOnto("a", setPlayerTrack, row);
+    setAutoPreviewIntent((prev) => ({ trackId: item.trackId, n: (prev?.n ?? 0) + 1 }));
+  }, [layout, setLayout, loadOnto]);
+
+  const autoCuesButtonLabel = autoCueScanning
+    ? (autoCueScan && autoCueScan.total > 0
+      ? `SCANNING CUES ${autoCueScan.scanned}/${autoCueScan.total}`
+      : "SCANNING CUES…")
+    : (autoCueScan && autoCueScan.scanned > 0
+      ? `AUTO CUES (${autoCueScan.scanned})`
+      : "AUTO CUES");
   const ejectDevice = useCallback((node: TreeNode) => { void ejectDeviceFromTree(node); }, [ejectDeviceFromTree]);
   const masterA = useCallback(() => setSyncMaster("a"), [setSyncMaster]);
   const masterB = useCallback(() => setSyncMaster("b"), [setSyncMaster]);
@@ -3400,6 +3488,9 @@ function AppBody() {
         onOpenSettings={openViewSettings}
         layout={layout}
         onLayoutChange={setLayout}
+        onOpenAutoCues={openAutoCues}
+        autoCuesLabel={autoCuesButtonLabel}
+        autoCuesProgress={autoCueScanning ? (autoCueScan && autoCueScan.total > 0 ? autoCueScan.scanned / autoCueScan.total : 0) : null}
       />
       {/* Full Browser draws no deck at all, and no gutter under one. */}
       {deckCount(layout) > 0 ? (
@@ -3474,6 +3565,7 @@ function AppBody() {
             onGridNudge={gridNudged.a}
             onKeyShift={reportKeyShift.a}
             readOnly={readOnly}
+            autoPreviewIntent={autoPreviewIntent}
           />
           {deckCount(layout) > 1 ? (
             <Player
@@ -3928,6 +4020,16 @@ function AppBody() {
             setNote({ text: "Read-only mode disabled for this session.", failed: false });
           }).catch(error => refuse(error instanceof Error ? error.message : String(error)));
         }}
+      />
+      <AutoCuesDialog
+        open={autoCuesOpen}
+        onClose={closeAutoCues}
+        readOnly={readOnly}
+        scanProgress={autoCueScan}
+        scanning={autoCueScanning}
+        onScanAll={triggerAutoCueScan}
+        onPreviewTrack={previewAutoCueTrack}
+        onReport={report}
       />
     </div>
     </PreferencesProvider>

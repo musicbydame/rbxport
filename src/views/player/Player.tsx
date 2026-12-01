@@ -298,8 +298,8 @@ export interface PlayerProps {
    * and — when this deck is already playing — carry the sound straight into it.
    */
   selectedTrackId?: string | null;
-  /** Increment to open this deck straight into Auto Cues preview mode. */
-  autoPreviewIntent?: number;
+  /** Opens this deck in Auto Cues preview once the named track is loaded; `n` makes each request distinct. */
+  autoPreviewIntent?: { trackId: string; n: number } | null;
   /**
    * rekordbox holds the database. The MEMORY cluster and the list's ✕ are
    * drawn and disabled, with the same reason the menus give.
@@ -904,7 +904,7 @@ export const Player = memo(function Player({
   bars: linkedBars, onBars, jumpSize: linkedJump, onJumpSize,
   publishSync, peerSync, isMaster = false, onMaster, synced = false, syncOn = synced, onSyncToggle, onStartPlaying, onLoadedTrack,
   leaderBpmX100 = null, onPlayingBpm, onKeyShift, onGridNudge, publishGridFollow, readOnly = false,
-  drawing = false, autoPreviewIntent = 0,
+  drawing = false, autoPreviewIntent = null,
 }: PlayerProps) {
   const playback = usePlayback(track?.id ?? null, deck, false, loadIntent);
   useEffect(() => { onLoadedTrack?.(playback.loadedTrack); }, [onLoadedTrack, playback.loadedTrack]);
@@ -1973,32 +1973,36 @@ export const Player = memo(function Player({
   const [scannedAutoCues, setScannedAutoCues] = useState<AutoCue[]>([]);
   const [previewAutoCues, setPreviewAutoCues] = useState(false);
 
-  // Fetch the 8 arrangement-detected cues for the loaded track.
+  // Fetch the 8 arrangement-detected cues for the loaded track. Keyed on the id:
+  // the row object is replaced on every rating or cue edit.
+  const trackId = track?.id ?? null;
   useEffect(() => {
     setPreviewAutoCues(false);
-    if (!track) {
-      setScannedAutoCues([]);
-      return;
-    }
+    // Drop the last track's cues now, or "Add as hot cues" could write them onto this one.
+    setScannedAutoCues([]);
+    if (!trackId) return;
     let live = true;
     void (async () => {
       try {
         const backend = await getBackend();
-        const found = await backend.getTrackAutoCues?.(track.id);
+        const found = await backend.getTrackAutoCues?.(trackId);
         if (live && found) setScannedAutoCues(found);
       } catch {
-        if (live) setScannedAutoCues([]);
+        // No cues: the phrase fallback below stands in.
       }
     })();
     return () => { live = false; };
-  }, [track]);
+  }, [trackId]);
 
-  // Open straight into preview mode when requested from the All-Tracks scanner.
+  // Open straight into preview mode when requested from the All-Tracks scanner,
+  // once, and only for the track that was asked for.
+  const consumedPreviewIntent = useRef(0);
   useEffect(() => {
-    if (autoPreviewIntent > 0 && track) {
-      setPreviewAutoCues(true);
-    }
-  }, [autoPreviewIntent, track]);
+    if (!autoPreviewIntent || autoPreviewIntent.trackId !== trackId) return;
+    if (consumedPreviewIntent.current === autoPreviewIntent.n) return;
+    consumedPreviewIntent.current = autoPreviewIntent.n;
+    setPreviewAutoCues(true);
+  }, [autoPreviewIntent, trackId]);
 
   const autoHotCues = useMemo<AutoCue[]>(() => {
     if (scannedAutoCues.length > 0) return scannedAutoCues;
@@ -2360,7 +2364,7 @@ export const Player = memo(function Player({
         bpmX100={Math.round(bpmX100 * playback.tempo)}
         baseBpmX100={bpmX100}
         onBpmChange={setDisplayedBpm}
-        cues={cues}
+        cues={displayedCues}
         grid={grid}
         cuePoint={cuePoint}
         overviewRef={overviewRef}
@@ -2371,6 +2375,24 @@ export const Player = memo(function Player({
         onEject={onEject}
         onLoadSelected={onLoadSelected}
         drawn={hasWaveform}
+        previewingAutoCues={previewAutoCues}
+        hasAutoCues={autoHotCues.length > 0}
+        canApplyAutoCues={hot.canEdit}
+        onTogglePreviewAutoCues={() => setPreviewAutoCues((v) => !v)}
+        onApplyAutoCues={() => {
+          if (!track || autoHotCues.length === 0) return;
+          void writeCue(async (edits) => {
+            await edits.replaceHotCues(
+              track.id,
+              autoHotCues.map((c) => ({
+                positionMs: c.positionMs,
+                comment: c.comment,
+                colorIndex: c.colorIndex,
+              })),
+            );
+            setPreviewAutoCues(false);
+          });
+        }}
       />
     );
   }

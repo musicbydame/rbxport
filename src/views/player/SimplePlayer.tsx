@@ -66,6 +66,12 @@ export interface SimplePlayerProps {
   onLoadSelected?: (() => void) | undefined;
   /** Whether the track has a waveform to draw, finished or being drawn. */
   drawn: boolean;
+  /** Auto-cue preview & apply controls for Simple Player view. */
+  previewingAutoCues?: boolean;
+  hasAutoCues?: boolean;
+  canApplyAutoCues?: boolean;
+  onTogglePreviewAutoCues?: () => void;
+  onApplyAutoCues?: () => void;
 }
 
 export const SimplePlayer = memo(function SimplePlayer({
@@ -73,6 +79,8 @@ export const SimplePlayer = memo(function SimplePlayer({
   playing, idle, onToggle, positionSource, total, bpmX100, baseBpmX100, onBpmChange, cues, grid, cuePoint,
   overviewRef, overview, overviewHead, scrubFill, scrubPress,
   onEject, onLoadSelected, drawn,
+  previewingAutoCues = false, hasAutoCues = false, canApplyAutoCues = false,
+  onTogglePreviewAutoCues, onApplyAutoCues,
 }: SimplePlayerProps) {
 
   const tip = useTooltip();
@@ -199,8 +207,8 @@ export const SimplePlayer = memo(function SimplePlayer({
         </div>
       </div>
 
-      {/* The rating box: a dark field with the stars in its first row and an
-          empty row under a hairline. Read-only — the star's writer is the
+      {/* The rating box: a dark field with the stars in its first row and the
+          Auto Cues preview/apply buttons under a hairline. The stars are read-only — the star's writer is the
           browser's, and the row the deck holds is a snapshot that would not
           follow the edit. */}
       <div className={styles.rating} aria-label="Rating">
@@ -210,7 +218,38 @@ export const SimplePlayer = memo(function SimplePlayer({
               <span key={star}><RatingStar lit={(track?.rating ?? 0) >= star} className={styles.starIcon} /></span>
             ))}
           </span>
-          <span className={styles.fieldRow} aria-hidden />
+          <span className={styles.fieldRow}>
+            {track && hasAutoCues ? (
+              previewingAutoCues ? (
+                <>
+                  <button
+                    type="button"
+                    className={`${styles.autoBtn} ${styles.autoApply}`}
+                    disabled={!canApplyAutoCues}
+                    onClick={onApplyAutoCues}
+                  >
+                    ADD AS HOT CUES
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.autoBtn}
+                    aria-label="Cancel auto cue preview"
+                    onClick={onTogglePreviewAutoCues}
+                  >
+                    ✕
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.autoBtn}
+                  onClick={onTogglePreviewAutoCues}
+                >
+                  PREVIEW CUES
+                </button>
+              )
+            ) : null}
+          </span>
         </div>
       </div>
     </section>
