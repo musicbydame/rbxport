@@ -2315,7 +2315,7 @@ fn export_cancellable_inner(
                 g.outputs = incremental::output_revisions(destination, &manifest.tracks)?;
                 g.databases = incremental::databases(destination)?;
             }
-            let bytes = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
+            let bytes = serde_json::to_vec(&manifest).map_err(std::io::Error::other)?;
             publication.seal(Path::new(&format!("{root_name}/rbxport/manifest.json")), &bytes)?;
             Ok(())
         })

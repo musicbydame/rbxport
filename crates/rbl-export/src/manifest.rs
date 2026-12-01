@@ -176,7 +176,7 @@ impl Manifest {
         if let Some(parent) = path.parent() {
             rbl_core::durable::create_dir_all(parent)?;
         }
-        let bytes = serde_json::to_vec_pretty(self)
+        let bytes = serde_json::to_vec(self)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         rbl_core::durable::write(&path, &bytes)?;
         Ok(())
