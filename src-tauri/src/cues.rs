@@ -510,6 +510,101 @@ fn conversion_plan(cues: &[Cue]) -> Vec<(char, u32, u32)> {
         .collect()
 }
 
+/// One hot cue to write when replacing pads A-H (e.g. from phrase sections).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HotCueSpec {
+    pub position_ms: u32,
+    #[serde(default)]
+    pub comment: String,
+}
+
+/// The `djmdCue.Kind` values for hot cue pads A-H (4 is the active memory loop).
+const HOT_PAD_KINDS: [u8; 8] = [1, 2, 3, 5, 6, 7, 8, 9];
+
+/// Replaces pads A-H with up to eight hot cues in one recorded revision.
+///
+/// Existing hot cues on pads A-H are cleared first so stale pads never linger
+/// alongside the new ones. Memory cues and pads I-P are left untouched.
+pub fn replace_hot_cues_recorded(
+    writer: &mut rbl_db::write::Writer,
+    track: &str,
+    cues: &[HotCueSpec],
+) -> AppResult<(u32, CueRevision)> {
+    if cues.is_empty() {
+        return Ok((0, CueRevision::between(track, &[], &[])));
+    }
+    let live: bool = writer
+        .library()
+        .connection()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM djmdContent WHERE ID = ?1 AND rb_local_deleted = 0)",
+            [track],
+            |row| row.get(0),
+        )
+        .map_err(|error| write_error(error.into()))?;
+    if !live {
+        return Err(AppError::new(ErrorKind::NotFound, "That track is not in the library."));
+    }
+    let before = writer.cue_rows(track).map_err(write_error)?;
+    for row in &before {
+        if row.hot_kind().is_some_and(|kind| HOT_PAD_KINDS.contains(&kind)) {
+            writer.delete_cue(row.id()).map_err(write_error)?;
+        }
+    }
+    let mut made = 0_u32;
+    for (kind, spec) in HOT_PAD_KINDS.into_iter().zip(cues.iter()) {
+        let cue_id = writer.add_cue(track, kind, spec.position_ms).map_err(write_error)?;
+        let comment = spec.comment.trim();
+        if !comment.is_empty() {
+            writer.set_cue_comment(&cue_id, comment).map_err(write_error)?;
+        }
+        made += 1;
+    }
+    let after = writer.cue_rows(track).map_err(write_error)?;
+    let revision = CueRevision::between(track, &before, &after);
+    Ok((made, revision))
+}
+
+/// Replaces hot cues A-H on `track` with up to eight cues (e.g. phrase
+/// sections), recording the whole replacement as one Undo entry.
+#[tauri::command]
+pub async fn replace_hot_cues<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, Arc<AppState>>,
+    track: String,
+    cues: Vec<HotCueSpec>,
+) -> AppResult<u32> {
+    let library = state.library()?;
+    let writing = Arc::clone(&state);
+    let target = track.clone();
+    let (made, recorded) = blocking("replace_hot_cues", move || {
+        let state = writing;
+        let _gate = state.edit_gate.lock();
+        let (made, revision) = match state.write_history_then(
+            |writer| Ok(replace_hot_cues_recorded(writer, &target, &cues)),
+            |_, applied| Ok(applied),
+        ) {
+            Ok(applied) => applied?,
+            Err(refused) => return Err(write_error(refused)),
+        };
+        let recorded = !revision.is_empty();
+        if recorded {
+            state.edit_history.lock().record(LibraryEdit::Cues(revision), "Auto Hot Cues");
+        }
+        let db = state.open_read_only().map_err(write_error)?;
+        rbl_index::reload_cues_of(&db, &library, &target)
+            .map_err(|e| AppError::new(ErrorKind::Internal, e.to_string()))?;
+        Ok((made, recorded))
+    })
+    .await?;
+    let _ = tauri::Emitter::emit(&app, "cues:changed", &track);
+    if recorded {
+        announce_history(&app, &state);
+    }
+    Ok(made)
+}
+
 #[cfg(test)]
 mod tests {
     // Every test builds its own library in a tempdir, the way the writer's
@@ -1041,6 +1136,59 @@ mod tests {
         assert_eq!(conversion_plan(&many).last(), Some(&('H', 7_000, 0)));
         assert_eq!(conversion_plan(&many).len(), 8);
         assert_eq!(conversion_plan(&[cue(1, 1, 0, 0)]), [] as [(char, u32, u32); 0]);
+    }
+
+    #[test]
+    fn replace_hot_cues_replaces_pads_a_through_h_keeps_memory_and_undoes_as_one() {
+        let mut f = open();
+        let track = track_id(1);
+        // Existing memory cue and old hot cues on A and H.
+        apply(&mut f.writer, CueEdit::Add { track: track.clone(), kind: CueKind::Memory, position_ms: 5_000 }).unwrap();
+        apply(&mut f.writer, CueEdit::Add { track: track.clone(), kind: CueKind::Hot('A'), position_ms: 1_000 }).unwrap();
+        apply(&mut f.writer, CueEdit::Add { track: track.clone(), kind: CueKind::Hot('H'), position_ms: 99_000 }).unwrap();
+
+        // Replace with 10 phrase sections: only the first 8 land on A-H, replacing the old ones.
+        let specs: Vec<HotCueSpec> = (0..10)
+            .map(|i| HotCueSpec { position_ms: (i + 1) * 10_000, comment: format!("PHRASE {}", i + 1) })
+            .collect();
+        let (made, revision) = replace_hot_cues_recorded(&mut f.writer, &track, &specs).unwrap();
+        assert_eq!(made, 8);
+        assert!(!revision.is_empty());
+
+        f.reload(&track);
+        let cues = f.cues(&track);
+        let memory: Vec<u32> = cues.iter().filter(|c| c.is_memory()).map(|c| c.position_ms).collect();
+        assert_eq!(memory, [5_000], "memory cues stay untouched");
+        let hot: Vec<(char, u32)> = cues
+            .iter()
+            .filter_map(|c| c.hot_letter().map(|l| (l, c.position_ms)))
+            .collect();
+        assert_eq!(hot, [
+            ('A', 10_000), ('B', 20_000), ('C', 30_000), ('D', 40_000),
+            ('E', 50_000), ('F', 60_000), ('G', 70_000), ('H', 80_000),
+        ]);
+
+        // Verify comments were persisted on the new hot cues.
+        let comments: Vec<String> = f
+            .writer
+            .library()
+            .connection()
+            .prepare("SELECT Comment FROM djmdCue WHERE ContentID = ?1 AND Kind IN (1,2,3,5,6,7,8,9) AND rb_local_deleted = 0 ORDER BY Kind")
+            .unwrap()
+            .query_map([&track], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(comments, ["PHRASE 1", "PHRASE 2", "PHRASE 3", "PHRASE 4", "PHRASE 5", "PHRASE 6", "PHRASE 7", "PHRASE 8"]);
+
+        // One Undo restores the old hot cues A and H and keeps the memory cue.
+        f.writer.undo_cue_revision(&revision).unwrap();
+        f.reload(&track);
+        let restored: Vec<(char, u32)> = f.cues(&track)
+            .iter()
+            .filter_map(|c| c.hot_letter().map(|l| (l, c.position_ms)))
+            .collect();
+        assert_eq!(restored, [('A', 1_000), ('H', 99_000)]);
     }
 }
 

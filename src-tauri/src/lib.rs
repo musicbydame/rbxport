@@ -745,6 +745,7 @@ pub fn run() {
             cues::set_active_loop,
             cues::delete_cue,
             cues::convert_memory_cues_to_hot,
+            cues::replace_hot_cues,
             commands::filter_values,
             device_settings::device_settings,
             jog_image::jog_image,

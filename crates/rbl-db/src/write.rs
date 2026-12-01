@@ -903,6 +903,11 @@ pub struct CueRow {
 }
 
 impl CueRow {
+    /// The cue row's primary key (`djmdCue.ID`).
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
     fn column(&self, name: &str) -> Option<&Value> {
         CUE_STATE.iter().position(|c| *c == name).and_then(|i| self.values.get(i))
     }

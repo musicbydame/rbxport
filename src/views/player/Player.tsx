@@ -64,6 +64,7 @@ import {
   beatCountText,
   headPercent,
   isClick,
+  phraseHotCues,
   phraseSpans,
   memoryTime,
   splitTime,
@@ -1967,6 +1968,10 @@ export const Player = memo(function Player({
 
   // A beat's length, for phrases whose time the grid did not resolve.
   const beatMs = bpmX100 > 0 ? 6_000_000 / bpmX100 : 0;
+  const autoHotCues = useMemo(
+    () => phraseHotCues(phrases, total * 1000, beatMs),
+    [phrases, total, beatMs],
+  );
 
   useEffect(() => {
     publishZoom?.(zoom);
@@ -3252,21 +3257,27 @@ export const Player = memo(function Player({
             ))}
           </div>
         )}
-        {panel === "memory" && track ? (
-          /* The memory cues onto pads A-H (eight, as a CDJ has); hot cues go
-             to the USB on its next export and to a linked CDJ as they are. */
+        {panel !== "info" && track ? (
+          /* Turn up to eight phrase sections (INTRO, CHORUS, DOWN, UP…) into
+             hot cues A-H, replacing the old pads so they are ready for USB
+             export and CDJ playback. */
           <div className={styles.sideTabs}>
             <button
               type="button"
               className={styles.sideTab}
-              title={tip(memoryCueEditReason ?? "Load the first eight memory cues onto hot cues A-H")}
-              disabled={!memory.canEdit || cuesFor(cues, "memory").length === 0}
+              title={tip(
+                hotCueEditReason
+                  ?? (autoHotCues.length === 0
+                    ? "This track has no phrase sections"
+                    : "Replace hot cues A-H with up to eight phrase sections"),
+              )}
+              disabled={!hot.canEdit || autoHotCues.length === 0}
               onClick={() => writeCue(async (edits) => {
-                await edits.convertMemoryCuesToHot(track.id);
+                await edits.replaceHotCues(track.id, autoHotCues);
                 setPanel("hotCue");
               })}
             >
-              LOAD AS HOT CUES
+              AUTO HOT CUES
             </button>
           </div>
         ) : null}

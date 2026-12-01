@@ -704,6 +704,7 @@ async function realBackend(): Promise<Backend> {
       gridRedo: (track, deck, deviceSource) => invoke<GridState>("grid_redo", { track, deck: deck ?? null, deviceSource: deviceSource ?? null }),
       gridLock: (track, on) => invoke<GridState>("grid_lock", { track, on }),
       convertMemoryCuesToHot: (track) => invoke<number>("convert_memory_cues_to_hot", { track }),
+      replaceHotCues: (track, cues) => invoke<number>("replace_hot_cues", { track, cues }),
       setTrackField: (tracks, field, value, options) =>
         invoke<EditHistoryState>("set_track_field", { tracks, field, value, writeKeyTag: options?.writeKeyTag ?? false }),
       addArtwork: (tracks, image) => invoke<EditHistoryState>("add_artwork", { tracks, image }),

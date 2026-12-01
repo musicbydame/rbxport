@@ -1614,6 +1614,32 @@ export function createMockBackend(options: MockOptions = {}): Backend {
       }
       return cuesChanged(track, made);
     },
+    replaceHotCues: (track, incoming) => {
+      if (incoming.length === 0) return Promise.resolve(0);
+      const cues = cuesOf(track);
+      const pads = [..."ABCDEFGH"];
+      const padSet = new Set(pads);
+      for (let i = cues.length - 1; i >= 0; i--) {
+        const cue = cues[i]!;
+        if (!cue.memory && padSet.has(cue.letter)) cues.splice(i, 1);
+      }
+      let made = 0;
+      for (const spec of incoming.slice(0, pads.length)) {
+        const letter = pads[made]!;
+        const comment = spec.comment.trim();
+        cues.push({
+          id: `cue-${nextCueId++}`,
+          positionMs: spec.positionMs,
+          outMs: 0,
+          letter,
+          memory: false,
+          colour: NO_COLOUR,
+          ...(comment ? { comment } : {}),
+        });
+        made += 1;
+      }
+      return cuesChanged(track, made);
+    },
     moveCue: (cue, positionMs) => {
       const found = findCue(cue);
       if (!found) return notFound(`no cue ${cue}`);

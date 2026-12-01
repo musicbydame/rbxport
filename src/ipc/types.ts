@@ -2150,6 +2150,11 @@ export interface Edits {
    * next free slot from A. Resolves to how many were made.
    */
   convertMemoryCuesToHot(track: string): Promise<number>;
+  /**
+   * Replace hot cues A-H on `track` with up to eight cues (e.g. from phrase
+   * sections), clearing any previous hot cues in pads A-H first.
+   */
+  replaceHotCues(track: string, cues: readonly { positionMs: number; comment: string }[]): Promise<number>;
 
   /**
    * The beat grid. Like the cues, these change one track's analysis and say

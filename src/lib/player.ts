@@ -416,6 +416,36 @@ export function phraseSpans(
     .filter((span) => span.to > span.from);
 }
 
+/**
+ * Turns a track's phrase sections into up to eight hot cues for pads A-H.
+ *
+ * Uses the same beat-grid fallback as `phraseSpans`, drops duplicates at the
+ * same millisecond, and keeps each section's label as the hot cue comment.
+ */
+export function phraseHotCues(
+  phrases: readonly { timeMs: number | null; beat: number; label: string }[],
+  totalMs: number,
+  beatMs = 0,
+): { positionMs: number; comment: string }[] {
+  const at = (phrase: { timeMs: number | null; beat: number }): number | null =>
+    phrase.timeMs ?? (beatMs > 0 ? (phrase.beat - 1) * beatMs : null);
+
+  const placed = phrases
+    .map((phrase) => ({ comment: phrase.label.trim(), ms: at(phrase) }))
+    .filter((phrase): phrase is { comment: string; ms: number } => phrase.ms !== null)
+    .map((phrase) => ({ comment: phrase.comment, positionMs: Math.max(0, Math.round(phrase.ms)) }))
+    .filter((phrase) => totalMs <= 0 || phrase.positionMs < totalMs)
+    .sort((a, b) => a.positionMs - b.positionMs);
+
+  const result: { positionMs: number; comment: string }[] = [];
+  for (const item of placed) {
+    if (result.length > 0 && result[result.length - 1]!.positionMs === item.positionMs) continue;
+    result.push(item);
+    if (result.length === 8) break;
+  }
+  return result;
+}
+
 /** Column keys the player's readouts correspond to, for the info panel. */
 export const READOUT_COLUMNS: readonly SortColumn[] = ["key", "bpm"];
 

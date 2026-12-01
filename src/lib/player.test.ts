@@ -39,6 +39,7 @@ import {
   createWheelZoomGate,
   isWheelNotch,
   tempoChangeAtMs,
+  phraseHotCues,
   phraseKind,
   phraseSpans,
   splitTime,
@@ -1294,5 +1295,34 @@ describe("sameLoopRange", () => {
     const memoryLoop = { inSeconds: 10, outSeconds: 10 + (4 * 60) / 136 };
     expect(sameLoopRange(beatLoop, memoryLoop)).toBe(false);
     expect(sameLoopRange(beatLoop, { ...beatLoop, inSeconds: 10.01 })).toBe(false);
+  });
+});
+
+describe("phraseHotCues", () => {
+  it("turns phrase sections into up to eight ordered hot cues with labels", () => {
+    const phrases = Array.from({ length: 10 }, (_, i) => ({
+      beat: i * 16 + 1,
+      timeMs: i * 8_000,
+      label: `SECTION ${i + 1}`,
+    }));
+    const cues = phraseHotCues(phrases, 200_000, 500);
+    expect(cues).toHaveLength(8);
+    expect(cues[0]).toEqual({ positionMs: 0, comment: "SECTION 1" });
+    expect(cues[7]).toEqual({ positionMs: 56_000, comment: "SECTION 8" });
+  });
+
+  it("falls back to beat timing, deduplicates timestamps, and drops out-of-range phrases", () => {
+    const cues = phraseHotCues([
+      { beat: 1, timeMs: 0, label: "INTRO" },
+      { beat: 1, timeMs: 0, label: "DUPLICATE" },
+      { beat: 33, timeMs: null, label: "VERSE 1" },
+      { beat: 17, timeMs: 8_000, label: "UP 1" },
+      { beat: 500, timeMs: 250_000, label: "PAST END" },
+    ], 180_000, 500);
+    expect(cues).toEqual([
+      { positionMs: 0, comment: "INTRO" },
+      { positionMs: 8_000, comment: "UP 1" },
+      { positionMs: 16_000, comment: "VERSE 1" },
+    ]);
   });
 });
