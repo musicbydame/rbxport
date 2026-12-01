@@ -175,6 +175,15 @@ pub(crate) fn analysis_paths(base: &Path) -> [(&'static str, PathBuf); 3] {
     [("DAT", base.to_owned()), ("EXT", base.with_extension("EXT")), ("2EX", base.with_extension("2EX"))]
 }
 
+/// The analysis companions among [`inputs`]: what a cue or grid edit
+/// rewrites. A sync lets them change underneath it; the receipt keeps the
+/// revisions it started from, so the next sync carries the edit.
+pub fn analysis_inputs(tracks: &[SourceTrack]) -> BTreeSet<String> {
+    tracks.iter().filter_map(|track| track.analysis_source.as_deref())
+        .flat_map(|base| analysis_paths(base).map(|(_, path)| path.to_string_lossy().into_owned()))
+        .collect()
+}
+
 fn input_paths(track: &SourceTrack) -> Vec<PathBuf> {
     let mut paths = vec![track.source_path.clone()];
     if let Some(base) = &track.analysis_source {

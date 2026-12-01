@@ -2271,11 +2271,16 @@ fn export_cancellable_inner(
     current_databases.remove(&shm);
     let mut initial_databases = database_signatures;
     initial_databases.remove(&shm);
+    // Audio and artwork only: a cue or grid edit mid-sync ships the
+    // analysis as staged and the next sync picks the edit up.
+    let analysis = incremental::analysis_inputs(requested_tracks);
+    let media = |(path, _): &(&String, &Option<incremental::FileRevision>)| !analysis.contains(*path);
+    let media_changed = !incremental::inputs(requested_tracks)?.iter().filter(media).eq(source_revisions.iter().filter(media));
     let changed_input = if current_databases != initial_databases {
         Some("databases")
     } else if snapshot::analysis_stamp(destination, &before)? != analysis_before {
         Some("analysis")
-    } else if incremental::inputs(requested_tracks)? != source_revisions {
+    } else if media_changed {
         Some("source")
     } else {
         None

@@ -263,3 +263,32 @@ fn real_source_and_database_edits_still_refuse_before_publication() {
         }
     }
 }
+
+#[test]
+fn a_cue_or_grid_edit_to_the_source_analysis_mid_sync_does_not_refuse() {
+    let source = tempfile::tempdir().unwrap();
+    let usb = common::stick();
+    let mut tracks = tracks(source.path());
+    let base = source.path().join("ANLZ0000.DAT");
+    std::fs::write(&base, &tracks[0].analysis[0].1).unwrap();
+    tracks[0].analysis_source = Some(base.clone());
+    sync(usb.path(), &tracks, "Before", &mut |_| {}).unwrap();
+
+    let mut edited = false;
+    sync(usb.path(), &tracks, "After", &mut |p| {
+        if p.stage == "database" && !edited {
+            edited = true;
+            std::fs::File::options().write(true).open(&base).unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(
+                    std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(5),
+                ))
+                .unwrap();
+        }
+    })
+    .expect("the edit is left for the next sync");
+    assert!(edited);
+
+    // The receipt kept the revision the sync started from, so the same
+    // request again is not up to date: it carries the edit.
+    assert!(!sync(usb.path(), &tracks, "After", &mut |_| {}).unwrap().up_to_date);
+}
