@@ -336,8 +336,8 @@ test("the level knob turns, and both meters are the measured size", async ({ pag
   expect(paint.clip).toContain("inset(");
 });
 
-test("the tree and the browser are separated by a black gutter", async ({ page }) => {
-  // Black, and the token's width: the capture measures seven points — the tree
+test("the tree and the browser are separated by an obsidian gutter", async ({ page }) => {
+  // The themed gutter keeps the token's width: the capture measures seven points — the tree
   // ends at 282pt, its scrollbar runs to 292 and the track list starts at 299 —
   // and it is drawn narrower than that by request. Painted the tree's own
   // colour, as it was, there was no visible gap at all.
@@ -350,7 +350,7 @@ test("the tree and the browser are separated by a black gutter", async ({ page }
     ),
   );
   expect(box?.width).toBeCloseTo(width, 1);
-  await expect(splitter).toHaveCSS("background-color", "rgb(0, 0, 0)");
+  await expect(splitter).toHaveCSS("background-color", "rgb(17, 10, 24)");
 });
 
 test("the player's cue and play sit at the foot of the transport", async ({ page }) => {
@@ -654,9 +654,9 @@ test("column menu highlights each field as the pointer moves", async ({ page }) 
   const size = menu.getByRole("menuitemcheckbox", { name: "Size", exact: true });
   const disc = menu.getByRole("menuitemcheckbox", { name: "Disc number" });
   await size.hover();
-  await expect(size).toHaveCSS("background-color", "rgb(19, 115, 235)");
+  await expect(size).toHaveCSS("background-color", "rgb(133, 41, 95)");
   await disc.hover();
-  await expect(disc).toHaveCSS("background-color", "rgb(19, 115, 235)");
+  await expect(disc).toHaveCSS("background-color", "rgb(133, 41, 95)");
   await expect(size).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
@@ -2409,7 +2409,7 @@ test("the play triangle is grey at rest and white on a lit ring", async ({ page 
   // Stopped: the resting ring the capture measures, and a grey triangle.
   expect(await colours("Play")).toEqual({
     ring: "rgb(54, 100, 42)",
-    triangle: "rgb(160, 160, 160)",
+    triangle: "rgb(172, 159, 183)",
   });
 
   await page.getByRole("button", { name: "Play", exact: true }).click();

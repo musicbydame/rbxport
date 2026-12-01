@@ -23,22 +23,22 @@ test("whole-artwork previews use native-height bitmaps and cache both sizes", as
       import { getBackend as fixtureBackend } from "/src/ipc/client.ts";
       import { renderPreview as fixtureRender } from "/src/canvas/waveform.ts";
       const backend = await fixtureBackend();
-      const data = new Uint8Array(3600);
+      const data = new Uint8Array(7200);
       for (let i = 0; i < 1200; i++) {
-        data[i * 3] = 31 + i % 40;
-        data[i * 3 + 1] = 5 + i % 20;
-        data[i * 3 + 2] = 3 + i % 10;
+        data[i * 6] = 31 + i % 40;
+        data[i * 6 + 1] = 5 + i % 20;
+        data[i * 6 + 2] = 3 + i % 10;
       }
       let target = null;
       window.__heightReads = 0;
       backend.trackWaveform = (id, kind) => {
         target ??= id;
-        if (id === target && kind === "bands") window.__heightReads++;
+        if (id === target && kind === "colour") window.__heightReads++;
         return Promise.resolve(data);
       };
       window.__heightComparison = async canvas => {
         const box = canvas.getBoundingClientRect();
-        const rendered = await fixtureRender(data, box.width, box.height, devicePixelRatio, "3band", true);
+        const rendered = await fixtureRender(data, box.width, box.height, devicePixelRatio, "rgb", true);
         if (!rendered) throw new Error("The generated preview could not be rendered.");
         const fresh = document.createElement("canvas");
         fresh.width = canvas.width;

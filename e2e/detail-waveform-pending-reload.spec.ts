@@ -14,7 +14,7 @@ for (const scenario of ["load-empty", "load-positive", "selection-empty"] as con
         let release;
         const reads = [], loads = [];
         backend.trackWaveform = (id, kind, ...rest) => {
-          if (kind !== "bandsDetail") return originalWave(id, kind, ...rest);
+          if (kind !== "colourDetail") return originalWave(id, kind, ...rest);
           target ??= id;
           reads.push({ id, available });
           const bytes = available ? new Uint8Array(30000).fill(90) : new Uint8Array();

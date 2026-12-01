@@ -54,7 +54,9 @@ describe("TreeView device playlist drops", () => {
     expect(over.defaultPrevented).toBe(true);
     expect((over as DragEvent).dataTransfer?.dropEffect).toBe("copy");
 
-    act(() => { row?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true })); });
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: [] } });
+    act(() => { row?.dispatchEvent(drop); });
     expect(dropped).toHaveBeenCalledWith(playlist);
   });
 
@@ -74,7 +76,9 @@ describe("TreeView device playlist drops", () => {
     Object.defineProperty(over, "dataTransfer", { value: { dropEffect: "none", types: [] } });
     act(() => { row?.dispatchEvent(over); });
     expect(over.defaultPrevented).toBe(false);
-    act(() => { row?.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true })); });
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: [] } });
+    act(() => { row?.dispatchEvent(drop); });
     expect(dropped).not.toHaveBeenCalled();
   });
 });

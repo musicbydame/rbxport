@@ -95,7 +95,6 @@ export function DjSystemPane({ tab }: { tab: DjSystemTab }) {
           choices={[
             { value: "blue", label: "BLUE" },
             { value: "rgb", label: "RGB" },
-            { value: "3band", label: "3Band" },
           ]}
           onChange={(waveformColor) => set({ waveformColor })}
         />

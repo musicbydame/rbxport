@@ -148,7 +148,7 @@ export interface ViewPreferences {
   vocalFull: boolean;
   /** Traffic Light: how far around the loaded track's key the browser lights. */
   trafficLight: TrafficLightReach;
-  /** Color › Waveform color: the deck's palette — BLUE, RGB or 3Band. */
+  /** Color › Waveform color: the deck's palette — BLUE or RGB. */
   waveformColor: WaveformColor;
   /** Color › HOT CUE color. */
   hotCueColor: HotCueColor;
@@ -394,7 +394,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     phraseLabels: true,
     vocalFull: true,
     trafficLight: "related3",
-    waveformColor: "3band",
+    waveformColor: "rgb",
     hotCueColor: "colorful",
     beatCount: "position",
     waveformClick: true,
@@ -419,7 +419,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     stageOrder: [],
   },
   djSystem: {
-    waveformColor: "3band",
+    waveformColor: "rgb",
     waveformPosition: "center",
     overviewWaveform: "half",
     keyDisplay: "classic",
@@ -518,7 +518,7 @@ function slots(value: unknown): MenuSlot[] | null {
 
 const KEY_DISPLAYS: readonly KeyDisplay[] = ["classic", "alphanumeric"];
 const OVERVIEWS: readonly OverviewWaveform[] = ["half", "full"];
-const WAVEFORM_COLORS: readonly WaveformColor[] = ["blue", "rgb", "3band"];
+const WAVEFORM_COLORS: readonly WaveformColor[] = ["blue", "rgb"];
 const POSITIONS: readonly WaveformPosition[] = ["center", "left"];
 const SYNC_TYPES: readonly SyncType[] = ["beat", "bpm"];
 const HOT_CUE_COLORS: readonly HotCueColor[] = ["cdj", "cold1", "cold2", "colorful"];

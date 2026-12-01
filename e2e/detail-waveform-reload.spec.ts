@@ -12,7 +12,7 @@ for (const initial of ["empty", "positive"] as const) {
         let available = ${initial === "positive"};
         const reads = [], loads = [];
         backend.trackWaveform = (id, kind, ...rest) => {
-          if (kind !== "bandsDetail" && kind !== "bands") return originalWave(id, kind, ...rest);
+          if (kind !== "colourDetail" && kind !== "colour") return originalWave(id, kind, ...rest);
           reads.push({ id, kind, available });
           return Promise.resolve(available ? new Uint8Array(30000).fill(90) : new Uint8Array());
         };
@@ -32,16 +32,16 @@ for (const initial of ["empty", "positive"] as const) {
       return { reads: probe.reads.filter(read => read.id === probe.loads[0]?.[1]), loads: probe.loads.length };
     });
     await expect.poll(async () => (await state()).loads).toBe(1);
-    await expect.poll(async () => (await state()).reads.filter(read => read.kind === "bandsDetail").length).toBe(1);
+    await expect.poll(async () => (await state()).reads.filter(read => read.kind === "colourDetail").length).toBe(1);
     const before = await pixels();
     const initialReads = (await state()).reads;
     await page.evaluate(() => (window as unknown as { waveformReloadProbe: { appear(): void } }).waveformReloadProbe.appear());
     // Ordinary selection/renders do not issue another read.
     await row.click();
-    expect((await state()).reads.filter(read => read.kind === "bandsDetail")).toHaveLength(1);
+    expect((await state()).reads.filter(read => read.kind === "colourDetail")).toHaveLength(1);
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await state()).loads).toBe(2);
-    for (const kind of ["bands", "bandsDetail"]) {
+    for (const kind of ["colour", "colourDetail"]) {
       await expect.poll(async () => (await state()).reads.filter(read => read.kind === kind).length).toBe(initialReads.filter(read => read.kind === kind).length + (initial === "empty" ? 1 : 0));
     }
     if (initial === "empty") await expect.poll(pixels).not.toBe(before);

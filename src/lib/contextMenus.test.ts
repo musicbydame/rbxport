@@ -380,7 +380,7 @@ describe("the Explorer's track menu, against rekordbox's", () => {
 });
 
 describe("deckMenu", () => {
-  const state = { waveformColor: "3band" as const, beatCount: "position" as const, waveformClick: true, activeLoopPlayback: false };
+  const state = { waveformColor: "blue" as const, beatCount: "position" as const, waveformClick: true, activeLoopPlayback: false };
 
   it("is rekordbox's player menu, top to bottom, with its greyed entries", () => {
     const labels = entriesOf(deckMenu(state)).map((e) => e.label);
@@ -400,7 +400,7 @@ describe("deckMenu", () => {
     const rows = deckMenu({ ...state, waveformColor: "rgb", beatCount: "toMemoryBeats", waveformClick: false });
     const items = (label: string) => entriesOf(rows).find((e) => e.label === label)?.items ?? [];
     expect(entriesOf(items("Change waveform color")).map((e) => [e.label, e.checked ?? false]))
-      .toEqual([["BLUE", false], ["RGB", true], ["3Band", false]]);
+      .toEqual([["BLUE", false], ["RGB", true]]);
     expect(entriesOf(items("Beat Count Display")).filter((e) => e.checked).map((e) => e.label))
       .toEqual(["Count to the next MEMORY CUE (Beats)"]);
     expect(entriesOf(items("Click on the waveform for PLAY and CUE")).filter((e) => e.checked).map((e) => e.label))

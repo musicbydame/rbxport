@@ -749,7 +749,7 @@ export async function renderPreview(
   width: number,
   height: number,
   dpr: number,
-  palette: WavePalette = "3band",
+  palette: WavePalette,
   half = true,
 ): Promise<RenderedWaveform | null> {
   const w = Math.max(1, Math.round(width * dpr));

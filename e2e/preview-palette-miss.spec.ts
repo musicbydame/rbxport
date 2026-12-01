@@ -10,7 +10,7 @@ test("a missing newly selected palette cannot keep the previous palette's previe
       const backend = await fixtureBackend();
       window.__bluePreviewReads = 0;
       backend.trackWaveform = (id, kind) => {
-        if (kind === "bands") return Promise.resolve(new Uint8Array(3600).fill(70));
+        if (kind === "colour") return Promise.resolve(new Uint8Array(3600).fill(70));
         if (kind === "mono") window.__bluePreviewReads++;
         return Promise.resolve(new Uint8Array());
       };

@@ -29,7 +29,7 @@
 
 .restart {
   border: 1px solid var(--c-accent);
-  background: var(--c-accent);
+  background: var(--dame-accent-fill);
   color: var(--c-icon-on);
 }
 

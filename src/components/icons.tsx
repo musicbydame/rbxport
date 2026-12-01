@@ -4,9 +4,18 @@
  * Every icon paints in `currentColor`, so colour comes from the CSS token on
  * whatever contains it rather than from the icon.
  */
+import {
+  AudioLines, Disc3, Eye, Folder, HardDrive, Headphones, History, Info, Keyboard,
+  ListChecks, ListFilter, ListMusic, Monitor, Music2, PanelRight, RefreshCw,
+  RotateCw, Settings, SlidersHorizontal, Tag, Volume2, type LucideIcon,
+} from "lucide-react";
 import type { SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement>;
+
+const outline = (Icon: LucideIcon) => (props: IconProps) => (
+  <Icon size={16} strokeWidth={1.8} aria-hidden focusable="false" {...props} />
+);
 
 export const ArtworkDeleteIcon = (props: IconProps) => (
   <svg viewBox="0 0 20 22" aria-hidden focusable="false" {...props}>
@@ -56,11 +65,7 @@ export const ClearCircleIcon = (props: IconProps) => (
   </svg>
 );
 
-export const CollectionIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <circle cx="8" cy="8" r="5.4" fill="none" stroke="currentColor" strokeWidth="1.4"/> <circle cx="8" cy="8" r="1.5" fill="currentColor"/>
-  </svg>
-);
+export const CollectionIcon = outline(Disc3);
 
 /**
  * rekordbox 7's `skins/cueLoopIcon.svg`, path verbatim: the mark on a MEMORY or
@@ -78,11 +83,7 @@ export const CommentIcon = (props: IconProps) => (
   </svg>
 );
 
-export const DeviceIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <rect x="4.2" y="1.6" width="7.6" height="9.4" rx="1.2" fill="none" stroke="currentColor" strokeWidth="1.4"/> <path d="M6.4 11v2.2h3.2V11" fill="none" stroke="currentColor" strokeWidth="1.4"/> <path d="M6.6 4.2h2.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
-  </svg>
-);
+export const DeviceIcon = outline(HardDrive);
 
 export const EjectIcon = (props: IconProps) => (
   <svg viewBox="0 0 26 29" aria-hidden focusable="false" {...props}>
@@ -90,29 +91,13 @@ export const EjectIcon = (props: IconProps) => (
   </svg>
 );
 
-export const ExplorerIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <rect x="2.4" y="2.2" width="11.2" height="8.2" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4"/> <path d="M0.4 11.7h15.2l-1.3 2.4H1.7z" fill="currentColor"/>
-  </svg>
-);
+export const ExplorerIcon = outline(Monitor);
 
-export const FilterIcon = (props: IconProps) => (
-  <svg viewBox="0 0 11 11" aria-hidden focusable="false" {...props}>
-    <rect x="0.5" y="0" width="2" height="11" fill="currentColor"/><rect x="4.5" y="0" width="6" height="11" fill="currentColor"/>
-  </svg>
-);
+export const FilterIcon = outline(ListFilter);
 
-export const FolderIcon = (props: IconProps) => (
-  <svg viewBox="0 0 14 12" aria-hidden focusable="false" {...props}>
-    <path d="M0 2h5l1.5 1.5H14V11H0z" fill="currentColor"/>
-  </svg>
-);
+export const FolderIcon = outline(Folder);
 
-export const GearIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <g fill="currentColor"> <rect x="6.9" y="0.6" width="2.2" height="3.2" transform="rotate(0 8 8)"/> <rect x="6.9" y="0.6" width="2.2" height="3.2" transform="rotate(45 8 8)"/> <rect x="6.9" y="0.6" width="2.2" height="3.2" transform="rotate(90 8 8)"/> <rect x="6.9" y="0.6" width="2.2" height="3.2" transform="rotate(135 8 8)"/> <rect x="6.9" y="0.6" width="2.2" height="3.2" transform="rotate(180 8 8)"/> <rect x="6.9" y="0.6" width="2.2" height="3.2" transform="rotate(225 8 8)"/> <rect x="6.9" y="0.6" width="2.2" height="3.2" transform="rotate(270 8 8)"/> <rect x="6.9" y="0.6" width="2.2" height="3.2" transform="rotate(315 8 8)"/> <path fillRule="evenodd" d="M8 1.7A6.3 6.3 0 1 0 8 14.3 6.3 6.3 0 0 0 8 1.7zm0 2.7a3.6 3.6 0 1 1 0 7.2 3.6 3.6 0 0 1 0-7.2z"/> </g>
-  </svg>
-);
+export const GearIcon = outline(Settings);
 
 export const GridAlignAllIcon = (props: IconProps) => (
   <svg viewBox="0 0 48 46" aria-hidden focusable="false" {...props}>
@@ -204,23 +189,11 @@ export const GridWidenIcon = (props: IconProps) => (
   </svg>
 );
 
-export const HeadphonesIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <path d="M2.4 10.4V8.4a5.6 5.6 0 0 1 11.2 0v2.0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/> <rect x="1.3" y="9.7" width="2.9" height="4.4" rx="1.35" fill="currentColor"/> <rect x="11.8" y="9.7" width="2.9" height="4.4" rx="1.35" fill="currentColor"/>
-  </svg>
-);
+export const HeadphonesIcon = outline(Headphones);
 
-export const HistoryIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.4"/> <path d="M8 4.6V8l2.6 1.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-  </svg>
-);
+export const HistoryIcon = outline(History);
 
-export const InfoIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <circle cx="8" cy="8" r="6.4" fill="currentColor"/> <rect x="7.1" y="6.6" width="1.8" height="5.0" rx="0.6" fill="var(--c-black)"/> <circle cx="8" cy="4.6" r="1.05" fill="var(--c-black)"/>
-  </svg>
-);
+export const InfoIcon = outline(Info);
 
 export const LayoutBrowserIcon = (props: IconProps) => (
   <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
@@ -264,11 +237,7 @@ export const LinkIcon = (props: IconProps) => (
   </svg>
 );
 
-export const ListIcon = (props: IconProps) => (
-  <svg viewBox="0 0 14 12" aria-hidden focusable="false" {...props}>
-    <rect x="1" y="1" width="12" height="10" fill="none" stroke="currentColor" strokeWidth="1.4"/> <path d="M1 4h12M1 7.5h12M4.5 4v7" stroke="currentColor" strokeWidth="1.4"/>
-  </svg>
-);
+export const ListIcon = outline(ListMusic);
 
 export const LoopInIcon = (props: IconProps) => (
   <svg viewBox="0 0 15 6" aria-hidden focusable="false" {...props}>
@@ -294,60 +263,23 @@ export const MagnifierPlusIcon = (props: IconProps) => (
   </svg>
 );
 
-/** rekordbox's `skins/mytag_off.svg` glyph, the tag of the My Tag box. */
-export const MyTagIcon = (props: IconProps) => (
-  <svg viewBox="0 0 18 18" aria-hidden focusable="false" {...props}>
-    <path fillRule="evenodd" d="M13.6 4.4 8.7 4 2 10.7 7.4 16l6.7-6.7zM11 8.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z" fill="currentColor"/>
-  </svg>
-);
+export const MyTagIcon = outline(Tag);
 
-export const NoteIcon = (props: IconProps) => (
-  <svg viewBox="0 0 14 12" aria-hidden focusable="false" {...props}>
-    <path d="M9 0v8.2a2.3 2.3 0 1 1-1.4-2.1V2.2L4 3.2v6.2a2.3 2.3 0 1 1-1.4-2.1V1.6z" fill="currentColor"/>
-  </svg>
-);
+export const NoteIcon = outline(Music2);
 
-export const PrefAboutIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <path fill="currentColor" fillRule="evenodd" d="M8 .5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15zm0 1.6a5.9 5.9 0 1 0 0 11.8A5.9 5.9 0 0 0 8 2.1zM8 6.6c.5 0 .9.4.9.9v4a.9.9 0 0 1-1.8 0v-4c0-.5.4-.9.9-.9zm0-2.8a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 0 1 0-2.2z"/>
-  </svg>
-);
+export const PrefAboutIcon = outline(Info);
 
-export const PrefAdvancedIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 12" aria-hidden focusable="false" {...props}>
-    <g fill="currentColor"> <rect x="0" y="0.5" width="16" height="1.6"/> <rect x="0" y="5.2" width="16" height="1.6"/> <rect x="0" y="9.9" width="16" height="1.6"/> </g>
-  </svg>
-);
+export const PrefAdvancedIcon = outline(SlidersHorizontal);
 
-export const PrefAnalysisIcon = (props: IconProps) => (
-  <svg viewBox="0 0 18 14" aria-hidden focusable="false" {...props}>
-    <g fill="currentColor"> <rect x="0" y="5" width="1.6" height="4"/> <rect x="2.8" y="3" width="1.6" height="8"/> <rect x="5.6" y="4" width="1.6" height="6"/> <rect x="8.2" y="0" width="1.6" height="14"/> <rect x="10.8" y="4" width="1.6" height="6"/> <rect x="13.6" y="3" width="1.6" height="8"/> <rect x="16.4" y="5" width="1.6" height="4"/> </g>
-  </svg>
-);
+export const PrefAnalysisIcon = outline(AudioLines);
 
-export const PrefAudioIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <path d="M1 5.5h3.4L9 2v12L4.4 10.5H1z" fill="currentColor"/> <rect x="11" y="5.5" width="2.6" height="5" fill="currentColor"/>
-  </svg>
-);
+export const PrefAudioIcon = outline(Volume2);
 
-export const PrefDjSystemIcon = (props: IconProps) => (
-  <svg viewBox="0 0 18 14" aria-hidden focusable="false" {...props}>
-    <rect x="0.7" y="0.7" width="16.6" height="12.6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4"/> <circle cx="5.5" cy="7" r="2.8" fill="none" stroke="currentColor" strokeWidth="1.3"/> <circle cx="5.5" cy="7" r="0.9" fill="currentColor"/> <g fill="currentColor"> <rect x="10.5" y="3.5" width="4.5" height="1.3"/> <rect x="10.5" y="6.3" width="4.5" height="1.3"/> <rect x="10.5" y="9.1" width="4.5" height="1.3"/> </g>
-  </svg>
-);
+export const PrefDjSystemIcon = outline(Disc3);
 
-export const PrefKeyboardIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <path fill="currentColor" fillRule="evenodd" d="M2 0.5h12A1.5 1.5 0 0 1 15.5 2v12a1.5 1.5 0 0 1-1.5 1.5H2A1.5 1.5 0 0 1 .5 14V2A1.5 1.5 0 0 1 2 .5zM7 3.5 3.6 12.8h1.9l.8-2.4h3.4l.8 2.4h1.9L9 3.5zm1 2.4L6.8 8.9h2.4z"/>
-  </svg>
-);
+export const PrefKeyboardIcon = outline(Keyboard);
 
-export const PrefViewIcon = (props: IconProps) => (
-  <svg viewBox="0 0 18 13" aria-hidden focusable="false" {...props}>
-    <path d="M9 1C5.2 1 2.2 3.6 1 6.5 2.2 9.4 5.2 12 9 12s6.8-2.6 8-5.5C15.8 3.6 12.8 1 9 1z" fill="none" stroke="currentColor" strokeWidth="1.4"/> <circle cx="9" cy="6.5" r="2.6" fill="currentColor"/>
-  </svg>
-);
+export const PrefViewIcon = outline(Eye);
 
 export const RecordIcon = (props: IconProps) => (
   <svg viewBox="0 0 100 100" aria-hidden focusable="false" {...props}>
@@ -355,17 +287,9 @@ export const RecordIcon = (props: IconProps) => (
   </svg>
 );
 
-export const ReloadIcon = (props: IconProps) => (
-  <svg viewBox="0 0 12 15" aria-hidden focusable="false" {...props}>
-    <path d="M9.6 4.2A4.6 4.6 0 0 0 2 5.6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/> <path d="M2.4 9.8A4.6 4.6 0 0 0 10 8.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/> <path d="M8.2 1.2 10.2 4.4 6.6 4.6z" fill="currentColor"/> <path d="M3.8 13.8 1.8 10.6 5.4 10.4z" fill="currentColor"/>
-  </svg>
-);
+export const ReloadIcon = outline(RotateCw);
 
-export const SmartListIcon = (props: IconProps) => (
-  <svg viewBox="0 0 14 12" aria-hidden focusable="false" {...props}>
-    <rect x="1" y="1" width="12" height="10" fill="none" stroke="currentColor" strokeWidth="1.4"/> <path d="M1 4h12M4.5 4v7" stroke="currentColor" strokeWidth="1.4"/> <path d="M9 5.6v3.8M7.4 6.5l3.2 2M7.4 8.5l3.2-2" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round"/>
-  </svg>
-);
+export const SmartListIcon = outline(ListChecks);
 
 export const SortDownIcon = (props: IconProps) => (
   <svg viewBox="0 0 12 12" aria-hidden focusable="false" {...props}>
@@ -397,17 +321,9 @@ export const StarLitIcon = (props: IconProps) => (
   </svg>
 );
 
-export const SubBrowseIcon = (props: IconProps) => (
-  <svg viewBox="0 0 18 18" aria-hidden focusable="false" {...props}>
-    <rect x="3" y="4" width="6" height="10" fill="currentColor"/> <rect x="3.5" y="4.5" width="11" height="9" fill="none" stroke="currentColor" strokeWidth="1"/>
-  </svg>
-);
+export const SubBrowseIcon = outline(PanelRight);
 
-export const SyncIcon = (props: IconProps) => (
-  <svg viewBox="0 0 16 16" aria-hidden focusable="false" {...props}>
-    <path d="M3.2 6.6A5.2 5.2 0 0 1 12.4 4.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/> <path d="M12.8 1.6v3.4H9.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/> <path d="M12.8 9.4A5.2 5.2 0 0 1 3.6 11.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/> <path d="M3.2 14.4V11h3.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-  </svg>
-);
+export const SyncIcon = outline(RefreshCw);
 
 export const TickIcon = (props: IconProps) => (
   <svg viewBox="0 0 12 8" aria-hidden focusable="false" {...props}>

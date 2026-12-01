@@ -32,6 +32,14 @@ import { deviceDropPath } from "@/lib/deviceLibrary";
  * so a stick in either browser's tree can tell it from tracks and take it.
  */
 const TREE_NODE_DRAG = "application/x-rbx-tree-node";
+type MoveEdge = "above" | "below" | "into";
+
+function moveEdgeAt(event: React.DragEvent<HTMLDivElement>, folder: boolean): MoveEdge {
+  const { top, height } = event.currentTarget.getBoundingClientRect();
+  const position = (event.clientY - top) / height;
+  if (folder && position >= 0.2 && position <= 0.8) return "into";
+  return position < 0.5 ? "above" : "below";
+}
 
 /**
  * The name, while it is being typed over.
@@ -83,7 +91,7 @@ const Row = memo(function Row({
   node, selected, branch, open, onSelect, onToggle, droppable, deviceDroppable, onDropTracks, onDropDeviceTracks,
   onDropFiles, onMenu, count,
   renaming, onRename, onRenameEnd, onRenameStart, doubleClickToEdit,
-  movable, moveEdge, onMoveStart, onMoveOver, onMoveDrop, onMoveEnd,
+  movable, moveEdge, onMoveStart, onMoveOver, onMoveDrop, onMoveLeave,
   onEjectDevice, ejecting, deviceBusy, tracksToDevice, onDropTracksOnDevice, playlistToDevice, onDropNodeOnDevice,
 }: {
   node: TreeNode;
@@ -100,11 +108,11 @@ const Row = memo(function Row({
    * How this row would take the drop: a line above or below it for a place
    * among its siblings, `into` for a folder that would swallow it.
    */
-  moveEdge: "above" | "below" | "into" | null;
+  moveEdge: MoveEdge | null;
   onMoveStart: ((node: TreeNode) => void) | undefined;
-  onMoveOver: ((node: TreeNode, edge: "above" | "below" | "into") => void) | undefined;
-  onMoveDrop: (() => void) | undefined;
-  onMoveEnd: (() => void) | undefined;
+  onMoveOver: ((edge: MoveEdge) => void) | undefined;
+  onMoveDrop: ((id: string, edge: MoveEdge) => void) | undefined;
+  onMoveLeave: (() => void) | undefined;
   /** The playlist's track count, when Preferences asks for it on the tree. */
   count: number | undefined;
   /** Whether a track drag could land here. */
@@ -156,7 +164,7 @@ const Row = memo(function Row({
   // Whether the drag is over this row right now. Only the row under the
   // pointer is marked — every playlist lighting up for the whole drag read
   // as a grid of errors — and a drag that ends elsewhere clears it.
-  const [over, setOver] = useState(false);
+  const [over, setOver] = useState<"node" | "tracks" | "files" | null>(null);
   const pressedOnSelected = useRef(false);
   // A file dragged in from Finder/Explorer never sets `dragging`/`droppable`
   // (nothing inside the app started that drag), so it is its own path: any
@@ -165,9 +173,12 @@ const Row = memo(function Row({
   // playlist folder, which make a playlist of each folder dropped there.
   const fileDroppable = Boolean(onDropFiles)
     && (node.kind === "playlist" || node.kind === "folder" || node.kind === "allTracks" || node.id === "playlists");
+  const canHighlight = over === "node" ? playlistToDevice !== null
+    : over === "tracks" ? droppable || deviceDroppable || tracksToDevice !== null
+    : over === "files" && fileDroppable;
   useEffect(() => {
-    if (!droppable && !deviceDroppable && !fileDroppable && tracksToDevice === null && playlistToDevice === null) setOver(false);
-  }, [droppable, deviceDroppable, fileDroppable, tracksToDevice, playlistToDevice]);
+    if (!canHighlight) setOver(null);
+  }, [canHighlight]);
   /** A playlist or folder from either tree is in hand, and this stick takes it. */
   const takesNode = (e: React.DragEvent<HTMLDivElement>) =>
     playlistToDevice !== null && e.dataTransfer.types.includes(TREE_NODE_DRAG);
@@ -175,27 +186,28 @@ const Row = memo(function Row({
     // A stick exports what is dropped on it, as rekordbox's Devices tree
     // does; checked first, since a playlist picked up in this same tree is
     // also a move in hand, and a stick is no place in the playlists.
-    if (takesNode(e) || tracksToDevice !== null) {
+    if (takesNode(e)) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
-      setOver(true);
+      setOver("node");
       return;
     }
     // A node being moved takes precedence: the same row is both a place to
     // put tracks and a place in the tree, and only one of those is in hand.
-    if (onMoveOver) {
+    if (e.dataTransfer.types.includes(TREE_NODE_DRAG)) {
+      if (!onMoveOver) {
+        e.dataTransfer.dropEffect = "none";
+        return;
+      }
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
-      const box = e.currentTarget.getBoundingClientRect();
-      const third = box.height / 3;
-      // A folder's middle swallows the node; its edges place it alongside.
-      const edge =
-        node.kind === "folder" && e.clientY > box.top + third && e.clientY < box.bottom - third
-          ? "into"
-          : e.clientY > box.top + box.height / 2
-            ? "below"
-            : "above";
-      onMoveOver(node, edge);
+      onMoveOver(moveEdgeAt(e, node.kind === "folder"));
+      return;
+    }
+    if (tracksToDevice !== null) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      setOver("tracks");
       return;
     }
     // A file drag from outside the app: `dataTransfer.files` is empty
@@ -204,7 +216,7 @@ const Row = memo(function Row({
     if (!droppable && !deviceDroppable && fileDroppable && e.dataTransfer.types.includes("Files")) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
-      setOver(true);
+      setOver("files");
       return;
     }
     // Only a playlist takes tracks: a folder holds playlists, and dropping
@@ -212,7 +224,7 @@ const Row = memo(function Row({
     if (!droppable && !deviceDroppable) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
-    setOver(true);
+    setOver("tracks");
   };
   return (
     <div
@@ -240,7 +252,6 @@ const Row = memo(function Row({
         e.dataTransfer.setData(TREE_NODE_DRAG, node.id);
         onMoveStart?.(node);
       }}
-      onDragEnd={() => onMoveEnd?.()}
       // Taken on entering as well as over: a drop let go just after the
       // pointer reached a row can be decided by its `dragenter` alone, as
       // the track list's rows found (see `takeReorder` in TrackTable).
@@ -248,27 +259,29 @@ const Row = memo(function Row({
       onDragOver={takeDrag}
       onDragLeave={(e) => {
         // Leaving for one of the row's own children is not leaving the row.
-        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-        setOver(false);
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        setOver(null);
+        onMoveLeave?.();
       }}
       onDrop={(e) => {
-        setOver(false);
+        setOver(null);
         if (takesNode(e) && playlistToDevice !== null) {
           e.preventDefault();
           const id = e.dataTransfer.getData(TREE_NODE_DRAG);
           // Not a move: the node stays where it is in the playlists.
-          onMoveEnd?.();
           if (id !== "") onDropNodeOnDevice?.(id, playlistToDevice);
+          return;
+        }
+        if (e.dataTransfer.types.includes(TREE_NODE_DRAG)) {
+          if (onMoveDrop) {
+            e.preventDefault();
+            onMoveDrop(e.dataTransfer.getData(TREE_NODE_DRAG), moveEdgeAt(e, node.kind === "folder"));
+          }
           return;
         }
         if (tracksToDevice !== null) {
           e.preventDefault();
           onDropTracksOnDevice?.(tracksToDevice);
-          return;
-        }
-        if (onMoveDrop) {
-          e.preventDefault();
-          onMoveDrop();
           return;
         }
         if (!droppable && !deviceDroppable && fileDroppable && e.dataTransfer.files.length > 0) {
@@ -291,7 +304,7 @@ const Row = memo(function Row({
       }}
       data-droppable={(droppable || deviceDroppable || fileDroppable || tracksToDevice !== null) || undefined}
       data-device-track-drop={deviceDroppable || undefined}
-      data-over={((droppable || deviceDroppable || fileDroppable || tracksToDevice !== null || playlistToDevice !== null) && over) || undefined}
+      data-over={canHighlight || undefined}
       role="treeitem"
       aria-selected={selected}
       aria-expanded={branch ? open : undefined}
@@ -406,6 +419,8 @@ export interface TreeViewProps {
    * `parent` is `TREE_ROOT` for the top of the playlists. Absent where the
    * tree cannot be rearranged, which is what makes the rows undraggable.
    */
+  movingNode?: TreeNode | null;
+  onMovingNodeChange?: (node: TreeNode | null) => void;
   onMoveNode?: ((node: TreeNode, parent: string, index: number) => void) | undefined;
   /** rekordbox is running, so every write is greyed rather than raced. */
   readOnly?: boolean;
@@ -485,7 +500,7 @@ export const TreeView = memo(function TreeView({
   nodes, selectedId, side = "main", onSelect, dragging, canDropToDevicePlaylists, onDropTracks, onDropDeviceTracks,
   onDropFiles, onExport, exportDevices, onExportFile, onImportFolderPlaylist,
   draggingToDevice = false, onDropTracksOnDevice,
-  onCreatePlaylist, onCreateFolder, onDeleteNode, onRenameNode, onMoveNode, readOnly = false,
+  onCreatePlaylist, onCreateFolder, onDeleteNode, onRenameNode, onMoveNode, movingNode, onMovingNodeChange, readOnly = false,
   onExpand, showCounts = false, onOpenSync,
   initialExpansion, onExpansionChange,
   onCreateSmartPlaylist, onEditSmartPlaylist, onAddArtwork, onAddToShortcut, onSortItems, onSearchingChange,
@@ -564,50 +579,29 @@ export const TreeView = memo(function TreeView({
     if (readOnly) endRename();
   }, [readOnly, endRename]);
 
-  /** The node in hand while it is being dragged somewhere else in the tree. */
-  const [moving, setMoving] = useState<TreeNode | null>(null);
-  const [moveTo, setMoveTo] = useState<
-    { node: TreeNode; edge: "above" | "below" | "into" } | null
-  >(null);
-  const endMove = useCallback(() => {
-    setMoving(null);
-    setMoveTo(null);
-  }, []);
-
-  /** Everything the node in hand would take with it, which it cannot land in. */
+  const [moveTo, setMoveTo] = useState<{ id: string; edge: MoveEdge } | null>(null);
+  useEffect(() => {
+    if (!movingNode) setMoveTo(null);
+  }, [movingNode]);
   const carriedIds = useMemo(
-    () => (moving ? subtreeIds(nodes, moving) : null),
-    [moving, nodes],
+    () => (movingNode ? subtreeIds(nodes, movingNode) : null),
+    [movingNode, nodes],
   );
 
-  const onMoveOver = useCallback(
-    (node: TreeNode, edge: "above" | "below" | "into") => {
-      // Its own subtree is not a destination, and neither is anything that is
-      // not part of the playlists.
-      if (carriedIds?.has(node.id) === true) return;
-      if (node.kind !== "playlist" && node.kind !== "smartPlaylist" && node.kind !== "folder") return;
-      setMoveTo((at) => (at?.node.id === node.id && at.edge === edge ? at : { node, edge }));
-    },
-    [carriedIds],
-  );
-
-  const onMoveDrop = useCallback(() => {
-    const node = moving;
-    const target = moveTo;
-    endMove();
-    if (!onMoveNode || !node || !target) return;
-    if (target.edge === "into") {
-      // A folder's middle says "in here", not where in here, so it appends.
-      onMoveNode(node, target.node.id, childrenOf(nodes, target.node.id).length);
+  const onMoveDrop = useCallback((id: string, target: TreeNode, edge: MoveEdge) => {
+    if (!onMoveNode || !movingNode || movingNode.id !== id) return;
+    onMovingNodeChange?.(null);
+    if (edge === "into") {
+      onMoveNode(movingNode, target.id, childrenOf(nodes, target.id).length);
       return;
     }
-    const parent = containerOf(nodes, target.node);
-    // Counted with the node lifted out, which is how the backend reads it.
-    const siblings = childrenOf(nodes, parent).filter((n) => n.id !== node.id);
-    const at = siblings.findIndex((n) => n.id === target.node.id);
+    const parent = containerOf(nodes, target);
+    const siblings = childrenOf(nodes, parent).filter((node) => node.id !== id);
+    const at = siblings.findIndex((node) => node.id === target.id);
     if (at < 0) return;
-    onMoveNode(node, parent, target.edge === "below" ? at + 1 : at);
-  }, [moving, moveTo, endMove, onMoveNode, nodes]);
+    onMoveNode(movingNode, parent, edge === "below" ? at + 1 : at);
+  }, [movingNode, onMovingNodeChange, onMoveNode, nodes]);
+
 
   // A playlist or folder dropped on a stick: Export Playlist / Export Folder
   // to it. Found by id in this tree's nodes, which hold the playlists
@@ -733,48 +727,53 @@ export const TreeView = memo(function TreeView({
       <SearchField className={styles.search} value={query} onChange={setQuery} scope={scope} onScopeChange={setScope}
         options={TREE_SEARCH_OPTIONS} menuWidth={154} label="Search library tree" scopeLabel="Tree search scope" />
       <div className={styles.nodes} role="tree" ref={list} style={listVars}>
-        {visible.map((node) => (
-          <Row
-            key={node.id}
-            node={node}
-            selected={node.id === selectedId}
-            branch={branches.has(node.id)}
-            open={!collapsed.has(node.id)}
-            onSelect={onSelect}
-            onToggle={onToggle}
-            droppable={Boolean(dragging) && node.kind === "playlist"}
-            deviceDroppable={Boolean(dragging && canDropToDevicePlaylists && onDropDeviceTracks) && node.kind === "devicePlaylist"}
-            onDropTracks={onDropTracks}
-            onDropDeviceTracks={onDropDeviceTracks ? () => onDropDeviceTracks(node) : undefined}
-            onDropFiles={onDropFiles}
-            onMenu={(node, at) => setMenu({ ...at, node })}
-            count={showCounts && (node.kind === "playlist" || node.kind === "devicePlaylist") ? node.childCount : undefined}
-            renaming={!readOnly && node.id === renamingId}
-            onRename={readOnly ? undefined : renameNode}
-            onRenameEnd={endRename}
-            onRenameStart={readOnly || !canRename ? undefined : beginRename}
-            doubleClickToEdit={doubleClickToEdit}
-            movable={
-              Boolean(onMoveNode) &&
-              (node.kind === "playlist" || node.kind === "smartPlaylist" || node.kind === "folder")
-            }
-            moveEdge={moveTo?.node.id === node.id ? moveTo.edge : null}
-            onMoveStart={onMoveNode ? setMoving : undefined}
-            onMoveOver={moving ? onMoveOver : undefined}
-            onMoveDrop={moving ? onMoveDrop : undefined}
-            onMoveEnd={endMove}
-            onEjectDevice={onEjectDevice}
-            ejecting={node.id === ejectingDeviceId}
-            deviceBusy={deviceBusy}
-            // Not while a stick is being synced, exported or ejected, as its
-            // Eject and its menu are greyed then: a second write would race
-            // the one running.
-            tracksToDevice={!deviceBusy && Boolean(dragging) && draggingToDevice && onDropTracksOnDevice ? deviceDropPath(node, "tracks") : null}
-            onDropTracksOnDevice={onDropTracksOnDevice}
-            playlistToDevice={!deviceBusy && onExport ? deviceDropPath(node, "playlist") : null}
-            onDropNodeOnDevice={exportDropped}
-          />
-        ))}
+        {visible.map((node) => {
+          const movable = Boolean(onMoveNode) && (node.kind === "playlist" || node.kind === "smartPlaylist" || node.kind === "folder");
+          const moveTarget = movable && carriedIds !== null && !carriedIds.has(node.id);
+          return (
+            <Row
+              key={node.id}
+              node={node}
+              selected={node.id === selectedId}
+              branch={branches.has(node.id)}
+              open={!collapsed.has(node.id)}
+              onSelect={onSelect}
+              onToggle={onToggle}
+              droppable={Boolean(dragging) && node.kind === "playlist"}
+              deviceDroppable={Boolean(dragging && canDropToDevicePlaylists && onDropDeviceTracks) && node.kind === "devicePlaylist"}
+              onDropTracks={onDropTracks}
+              onDropDeviceTracks={onDropDeviceTracks ? () => onDropDeviceTracks(node) : undefined}
+              onDropFiles={onDropFiles}
+              onMenu={(node, at) => setMenu({ ...at, node })}
+              count={showCounts && (node.kind === "playlist" || node.kind === "devicePlaylist") ? node.childCount : undefined}
+              renaming={!readOnly && node.id === renamingId}
+              onRename={readOnly ? undefined : renameNode}
+              onRenameEnd={endRename}
+              onRenameStart={readOnly || !canRename ? undefined : beginRename}
+              doubleClickToEdit={doubleClickToEdit}
+              movable={movable}
+              moveEdge={moveTarget && moveTo?.id === node.id ? moveTo.edge : null}
+              onMoveStart={onMovingNodeChange}
+              onMoveOver={moveTarget ? (edge) => {
+                setMoveTo((current) => current?.id === node.id && current.edge === edge ? current : { id: node.id, edge });
+              } : undefined}
+              onMoveDrop={moveTarget ? (id, edge) => onMoveDrop(id, node, edge) : undefined}
+              onMoveLeave={moveTo?.id === node.id ? () => {
+                setMoveTo((current) => current?.id === node.id ? null : current);
+              } : undefined}
+              onEjectDevice={onEjectDevice}
+              ejecting={node.id === ejectingDeviceId}
+              deviceBusy={deviceBusy}
+              // Not while a stick is being synced, exported or ejected, as its
+              // Eject and its menu are greyed then: a second write would race
+              // the one running.
+              tracksToDevice={!deviceBusy && Boolean(dragging) && draggingToDevice && onDropTracksOnDevice ? deviceDropPath(node, "tracks") : null}
+              onDropTracksOnDevice={onDropTracksOnDevice}
+              playlistToDevice={movingNode && !deviceBusy && onExport ? deviceDropPath(node, "playlist") : null}
+              onDropNodeOnDevice={exportDropped}
+            />
+          );
+        })}
         {visible.length === 0 ? (
           <p className={styles.emptyNote}>Nothing here yet.</p>
         ) : null}

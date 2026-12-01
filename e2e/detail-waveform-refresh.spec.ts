@@ -13,7 +13,7 @@ for (const hidden of [false, true]) {
         let target = null, changed = false;
         window.__detailReads = 0;
         backend.trackWaveform = (id, kind, ...rest) => {
-          if (kind !== "bandsDetail") return originalWaveform(id, kind, ...rest);
+          if (kind !== "colourDetail") return originalWaveform(id, kind, ...rest);
           target ??= id;
           if (id === target) window.__detailReads++;
           return Promise.resolve(new Uint8Array(30000).fill(id === target && changed ? 90 : 15));

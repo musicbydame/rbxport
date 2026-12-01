@@ -96,7 +96,7 @@ test("clicking the tempo readout toggles the tempo slider", async ({ page }) => 
   await expect(page.getByRole("slider", { name: "Tempo", exact: true })).toHaveCount(0);
 });
 
-test("View › Color offers the three palettes and the four hot cue colours, and keeps them", async ({ page }) => {
+test("View › Color offers RGB and Blue and the four hot cue colours, and keeps them", async ({ page }) => {
   await open(page);
   const dialog = await prefs(page);
   await dialog.getByRole("tab", { name: "Color" }).click();
@@ -106,8 +106,9 @@ test("View › Color offers the three palettes and the four hot cue colours, and
   await expect(dialog.getByRole("radio", { name: "Light" })).toBeDisabled();
 
   const palette = dialog.getByRole("radiogroup", { name: "Waveform color" });
-  await expect(palette.getByRole("radio", { name: "3Band" })).toBeChecked();
-  await palette.getByRole("radio", { name: "RGB" }).click();
+  await expect(palette.getByRole("radio", { name: "RGB" })).toBeChecked();
+  await expect(palette.getByRole("radio")).toHaveCount(2);
+  await palette.getByRole("radio", { name: "BLUE" }).click();
   await dialog.getByRole("combobox", { name: "HOT CUE color" }).selectOption("cdj");
   await page.keyboard.press("Escape");
 
@@ -115,7 +116,7 @@ test("View › Color offers the three palettes and the four hot cue colours, and
   await expect(page.getByTestId("browser-title")).toContainText("Tracks)");
   const again = await prefs(page);
   await again.getByRole("tab", { name: "Color" }).click();
-  await expect(again.getByRole("radiogroup", { name: "Waveform color" }).getByRole("radio", { name: "RGB" })).toBeChecked();
+  await expect(again.getByRole("radiogroup", { name: "Waveform color" }).getByRole("radio", { name: "BLUE" })).toBeChecked();
   await expect(again.getByRole("combobox", { name: "HOT CUE color" })).toHaveValue("cdj");
 });
 
@@ -366,7 +367,7 @@ test("the player's ≡ opens rekordbox's own menu, and its choices are the View 
   // The submenu ticks what is in force, and choosing changes the preference.
   await menu.getByRole("menuitem", { name: "Change waveform color" }).hover();
   const colours = page.getByRole("menu", { name: "Change waveform color" });
-  await expect(colours.getByRole("menuitemradio", { name: "3Band" })).toHaveAttribute("aria-checked", "true");
+  await expect(colours.getByRole("menuitemradio", { name: "RGB" })).toHaveAttribute("aria-checked", "true");
   await colours.getByRole("menuitemradio", { name: "BLUE" }).click();
   await expect(menu).toBeHidden();
   const dialog = await prefs(page);

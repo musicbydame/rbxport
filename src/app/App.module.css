@@ -11,11 +11,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  /* The grey macOS paints rekordbox's title bar, measured from the capture,
-     and its name in it: the system's own face, bold at 13px, in the grey the
-     capture draws it. Not Arial — the title bar is the window's, not the
-     app's, and rekordbox's is drawn by macOS. */
-  background: var(--c-titlebar);
+  background: var(--dame-sunset);
   font-family: var(--f-window-title);
   font-size: var(--f-size-window-title);
   font-weight: 700;

@@ -80,7 +80,6 @@ function RadioGroup<T extends string>({
 const WAVEFORM_COLORS: readonly { value: WaveformColor; label: string }[] = [
   { value: "blue", label: "BLUE" },
   { value: "rgb", label: "RGB" },
-  { value: "3band", label: "3Band" },
 ];
 const POSITIONS: readonly { value: WaveformPosition; label: string }[] = [
   { value: "left", label: "LEFT" },
@@ -234,6 +233,7 @@ export function GeneralTab({
         options={WAVEFORM_COLORS}
         onChange={(waveformColor) => onChange({ ...settings, waveformColor })}
       />
+      {settings.waveformColor === "3band" && <small>Current device setting: 3Band</small>}
       <RadioGroup
         label="Waveform Current Position"
         name="waveform-position"

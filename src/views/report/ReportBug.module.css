@@ -46,7 +46,7 @@
 .form footer { display: flex; flex: none; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--c-raised); }
 .form footer .hint { margin-right: auto; }
 .form footer button { flex: 0 0 96px; width: 96px; height: 40px; padding: 0; white-space: nowrap; }
-.dialog .save { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-icon-on); }
+.dialog .save { background: var(--dame-accent-fill); border-color: var(--c-accent); color: var(--c-icon-on); }
 .form .error { color: var(--c-error); }
 .form .thanks { font-size: var(--f-size-pref-window-title); font-weight: 700; }
 .form .sentFooter { justify-content: flex-end; }

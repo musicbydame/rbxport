@@ -686,6 +686,23 @@ function AppBody() {
     analysisPrefs,
     analysisHeld,
   );
+  const [movingNode, setMovingNode] = useState<TreeNode | null>(null);
+  useEffect(() => {
+    if (!movingNode) return;
+    const clear = () => setMovingNode(null);
+    window.addEventListener("dragend", clear, true);
+    // Let the destination consume the drag before clearing its state.
+    const afterDrop = () => window.setTimeout(() => {
+      setMovingNode((current) => current === movingNode ? null : current);
+    }, 0);
+    window.addEventListener("drop", afterDrop, true);
+    window.addEventListener("pointerdown", clear, true);
+    return () => {
+      window.removeEventListener("dragend", clear, true);
+      window.removeEventListener("drop", afterDrop, true);
+      window.removeEventListener("pointerdown", clear, true);
+    };
+  }, [movingNode]);
   // What is in flight out of the browser: a playlist takes the ids, a deck
   // takes the one row under the hand.
   const [draggedTracks, setDraggedTracks] = useState<TrackDrag | null>(null);
@@ -3310,7 +3327,7 @@ function AppBody() {
     onDropFiles: canDropCollectionFiles ? importDroppedFilesTo : undefined,
     onExport: exportPlaylist, exportDevices: menuDevices, onExportFile: exportPlaylistFile, onCreatePlaylist: createPlaylistIn,
     onCreateFolder: createFolderIn, onDeleteNode: deleteNode, onRenameNode: renameNode,
-    onMoveNode: readOnly ? undefined : moveNode, onExpand: expandNode,
+    onMoveNode: readOnly ? undefined : moveNode, movingNode, onMovingNodeChange: setMovingNode, onExpand: expandNode,
     showCounts: viewPrefs.playlistCounts, onOpenSync: openSyncManager,
     onCreateSmartPlaylist: createSmartPlaylistIn, onEditSmartPlaylist: editSmartPlaylist,
     onAddArtwork: addPlaylistArtwork, onAddToShortcut: addToShortcut, onSortItems: sortItems,
@@ -3320,7 +3337,7 @@ function AppBody() {
     ejectingDeviceId, deviceBusy: syncing || exportRunning || ejectingDeviceId !== null, readOnly,
   }), [
     draggedTracks, addDraggedTo, addDraggedToDevice, exportDraggedTo, readOnly, canDropCollectionFiles, importDroppedFilesTo, importExplorerFolder, exportPlaylist, menuDevices, exportPlaylistFile,
-    createPlaylistIn, createFolderIn, deleteNode, renameNode, moveNode, expandNode,
+    createPlaylistIn, createFolderIn, deleteNode, renameNode, moveNode, movingNode, expandNode,
     viewPrefs.playlistCounts, openSyncManager, createSmartPlaylistIn, editSmartPlaylist,
     addPlaylistArtwork, addToShortcut, sortItems, createOnDevice, renameOnDevice, deleteOnDevice,
     importFromDevice, ejectDevice, ejectingDeviceId, syncing,
@@ -3543,6 +3560,8 @@ function AppBody() {
           onDeleteNode={deleteNode}
           onRenameNode={renameNode}
           onMoveNode={readOnly ? undefined : moveNode}
+          movingNode={movingNode}
+          onMovingNodeChange={setMovingNode}
           readOnly={readOnly}
           onExpand={expandNode}
           initialExpansion={restored.treeExpansion}

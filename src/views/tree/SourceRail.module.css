@@ -5,7 +5,7 @@
   flex: none;
   overflow-y: auto;
   scrollbar-width: thin;
-  background: var(--c-panel);
+  background: var(--dame-sidebar);
   border-right: 1px solid var(--c-black);
   padding-top: 4px;
 }
@@ -27,7 +27,7 @@
   font: inherit;
   cursor: default;
 }
-.button[aria-selected="true"] { color: var(--c-icon-on); background: var(--c-raised); }
+.button[aria-selected="true"] { color: var(--dame-accent); background: var(--c-select); }
 .button:hover { color: var(--c-icon-on); }
 /* Nothing in it, but still there: a missing button reads as a broken app. */
 .button[data-empty] { opacity: .45; }

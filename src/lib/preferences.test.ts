@@ -15,6 +15,14 @@ import {
 } from "./preferences";
 
 describe("sanitisePreferences", () => {
+  it("defaults both waveform settings to RGB and migrates saved 3Band choices", () => {
+    for (const value of [undefined, "3band", "blue"]) {
+      const prefs = sanitisePreferences({ view: { waveformColor: value }, djSystem: { waveformColor: value } });
+      const expected = value === "blue" ? "blue" : "rgb";
+      expect(prefs.view.waveformColor).toBe(expected);
+      expect(prefs.djSystem.waveformColor).toBe(expected);
+    }
+  });
   it("keeps the chosen output device and treats anything else as the system default (#799)", () => {
     expect(DEFAULT_PREFERENCES.audio.outputDevice).toBeNull();
     expect(sanitisePreferences({ audio: {} }).audio.outputDevice).toBeNull();
@@ -221,6 +229,12 @@ describe("sanitisePreferences", () => {
 });
 
 describe("formatKey", () => {
+  it("defaults the library and DJ system to musical key names", () => {
+    const { view, djSystem } = sanitisePreferences({});
+    expect(formatKey("8A", view.keyDisplay)).toBe("Am");
+    expect(formatKey("8A", djSystem.keyDisplay)).toBe("Am");
+  });
+
   it("shows the library's name, or the Camelot code when asked", () => {
     expect(formatKey("Ebm", "classic")).toBe("Ebm");
     expect(formatKey("Ebm", "alphanumeric")).toBe("2A");

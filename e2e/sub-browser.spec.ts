@@ -116,6 +116,37 @@ test("selecting in one browser does not move the other", async ({ page }) => {
   await expect(mainTitle).not.toContainText("(0 Tracks)");
 });
 
+test("a folder moves between trees and an invalid drop clears the target", async ({ page }) => {
+  await page.goto("/?writable=1");
+  await subToggle(page).click();
+  const mainTree = page.getByRole("tree").first();
+  const rightTree = sub(page).getByRole("tree");
+  const source = mainTree.getByRole("treeitem").filter({ hasText: /^CURRENT$/ });
+  const target = rightTree.getByRole("treeitem").filter({ hasText: "Eurodance" }).first();
+  const blocked = rightTree.getByRole("treeitem").filter({ hasText: "All Tracks" }).first();
+  const transfer = await page.evaluateHandle(() => new DataTransfer());
+  await source.dispatchEvent("dragstart", { dataTransfer: transfer });
+  const targetBox = (await target.boundingBox())!;
+  await target.dispatchEvent("dragover", { dataTransfer: transfer, clientY: targetBox.y + 1 });
+  await expect(target).toHaveAttribute("data-move", "above");
+  await target.dispatchEvent("dragleave", { dataTransfer: transfer });
+  await blocked.dispatchEvent("dragover", { dataTransfer: transfer });
+  await expect(target).not.toHaveAttribute("data-move");
+  await blocked.dispatchEvent("drop", { dataTransfer: transfer });
+  await expect(page.getByRole("contentinfo")).not.toContainText("Moved CURRENT.");
+
+  await target.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Create New Folder", exact: true }).click();
+  const folder = rightTree.getByRole("treeitem").filter({ hasText: /^New folder$/ });
+  await expect(folder).toBeVisible();
+  await source.dragTo(folder);
+  await expect(page.getByRole("contentinfo")).toContainText("Moved CURRENT.");
+  const moved = rightTree.getByRole("treeitem").filter({ hasText: /^CURRENT$/ });
+  await expect(moved).toBeVisible();
+  const indent = (node: Element) => parseFloat(getComputedStyle(node).paddingLeft);
+  expect(await moved.evaluate(indent)).toBeGreaterThan(await folder.evaluate(indent));
+});
+
 test("tracks drag between the two playlist lists", async ({ page }) => {
   await page.goto("/?writable=1");
   await subToggle(page).click();

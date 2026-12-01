@@ -58,16 +58,12 @@ export function ViewPane({ tab, onResetColumns, onResetLayout }: ViewPaneProps) 
           />
         </Section>
         <Section title="Waveform color">
-          {/* The three palettes rekordbox 7 draws, from the analysis files
-              it wrote: BLUE from the mono waveforms, RGB from the colour
-              ones, 3Band from the three-band ones. */}
           <Radios
             label="Waveform color"
             value={view.waveformColor}
             choices={[
               { value: "blue", label: "BLUE" },
               { value: "rgb", label: "RGB" },
-              { value: "3band", label: "3Band" },
             ]}
             onChange={(waveformColor) => set({ waveformColor })}
           />

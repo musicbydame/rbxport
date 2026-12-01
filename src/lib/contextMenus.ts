@@ -57,7 +57,6 @@ export type TreeAction =
 export type DeckAction =
   | "waveformBlue"
   | "waveformRgb"
-  | "waveform3band"
   | "analyse"
   | "exportLoopWav"
   | `exportTrack:${string}`
@@ -478,7 +477,6 @@ export function deckMenu(state: DeckMenuState): readonly MenuRow<DeckAction>[] {
       items: [
         { label: "BLUE", action: "waveformBlue", ...tick(state.waveformColor === "blue") },
         { label: "RGB", action: "waveformRgb", ...tick(state.waveformColor === "rgb") },
-        { label: "3Band", action: "waveform3band", ...tick(state.waveformColor === "3band") },
       ],
     },
     { label: "Analyze Track", action: "analyse" },

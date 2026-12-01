@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 /**
  * The right-click menus, measured against docs/screenshots
  * context-menu-tree@2x and context-menu-track@2x (rekordbox 7.2.11, 2x): a
- * 25pt row pitch in Arial 12.5, a point of panel above the first row and
+ * 25pt row pitch in Apfel Grotezk 12.5, a point of panel above the first row and
  * below the last, an 11pt separator block, a 6x8 arrow 17pt in from the
  * right on the entries that open a submenu, and the greyed entries said to
  * be so.
@@ -40,7 +40,7 @@ function rows(menu: Locator) {
   });
 }
 
-test("the rows are on rekordbox's 25pt pitch in its 12.5px face", async ({ page }) => {
+test("the rows keep their 25pt pitch with the 12.5px theme font", async ({ page }) => {
   const menu = await openTreeMenu(page);
   const items = await rows(menu);
   // Thirteen in the capture, less the three cloud rows and Collaborative
@@ -50,7 +50,7 @@ test("the rows are on rekordbox's 25pt pitch in its 12.5px face", async ({ page 
     expect(item.height, item.label).toBe(25);
     expect(item.fontSize, item.label).toBe("12.5px");
     expect(item.fontWeight, item.label).toBe("400");
-    expect(item.family, item.label).toMatch(/^Arial/);
+    expect(item.family, item.label).toMatch(/^["']?Apfel Grotezk["']?(?:,|$)/);
     // 25pt past the hairline: 'Analyze Track' starts 52px in at 2x.
     expect(item.textLeft, item.label).toBe(26);
   }
@@ -144,8 +144,8 @@ test("the greyed entries are said to be disabled, and the live ones are not", as
   // The greyed ink is the capture's (97,97,97); the live ink is white.
   const colour = (label: string) =>
     menu.getByRole("menuitem", { name: label }).evaluate((el) => getComputedStyle(el).color);
-  expect(await colour("Add Artwork")).toBe("rgb(97, 97, 97)");
-  expect(await colour("Export Playlist")).toBe("rgb(255, 255, 255)");
+  expect(await colour("Add Artwork")).toBe("rgb(145, 132, 158)");
+  expect(await colour("Export Playlist")).toBe("rgb(242, 236, 245)");
 });
 
 test("Export Playlist lists the connected sticks and writes to the one chosen", async ({ page }) => {

@@ -39,7 +39,8 @@ test("the strip has the six tabs and they switch", async ({ page }) => {
 test("General shows the stick's display settings and the space table", async ({ page }) => {
   const panel = await openTest(page);
   // The TEST stick's DEVSETTING.DAT: 3Band, CENTER, Half, Classic.
-  await expect(panel.getByRole("radio", { name: "3Band" })).toBeChecked();
+  await expect(panel.getByText("Current device setting: 3Band")).toBeVisible();
+  await expect(panel.getByRole("radio", { name: "3Band" })).toHaveCount(0);
   await expect(panel.getByRole("radio", { name: "CENTER" })).toBeChecked();
   await expect(panel.getByRole("radio", { name: "Half Waveform" })).toBeChecked();
   await expect(panel.getByRole("radio", { name: "Half Waveform" })).toBeDisabled();

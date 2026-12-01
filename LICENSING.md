@@ -29,3 +29,8 @@ cargo build -p rbl-deck --no-default-features
 
 The `rubberband` feature is on by default. With it off, `MASTER TEMPO` falls
 back to the WSOLA backend and key shifting is not offered.
+
+## Apfel Grotezk
+
+The bundled Apfel Grotezk Regular and Mittel fonts are by Luigi Gorlero and
+Collletttivo and are distributed under the [SIL Open Font License 1.1](public/fonts/Apfel-Grotezk-OFL.txt).

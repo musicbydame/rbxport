@@ -230,7 +230,8 @@ test("a short list's horizontal scrollbar runs along the panel's foot, not under
 
 test("the title bar and the status bar carry the measured greys, and the status text the measured face", async ({ page }) => {
   const title = page.getByTestId("title-bar");
-  expect(await style(title, "background-color")).toBe(await colour(page, "--c-titlebar"));
+  // Dame theme: the title bar wears the Sunset gradient, not a flat grey.
+  expect(await style(title, "background-image")).toContain("linear-gradient");
   expect(await style(title, "color")).toBe(await colour(page, "--c-titlebar-text"));
   expect(Number.parseFloat(await style(title, "font-size"))).toBeCloseTo(await token(page, "--f-size-window-title"), 1);
 
@@ -253,12 +254,12 @@ test("the top bar's right-hand items keep their places without the info button a
   const bar = page.getByRole("banner");
   await expect(bar.getByRole("button", { name: "Information" })).toHaveCount(0);
   await expect(bar.getByText("Professional")).toHaveCount(0);
-  // Measured before the two were removed: the gear's box 243.7pt from the
-  // right edge, the clock 14. Hanging off the right edge, they do not move.
+  // Measured before the two were removed, re-measured for the Dame theme's
+  // Apfel Grotezk face: the gear's box 236.7pt from the right edge, the clock 14.
   const right = async (target: Locator) => {
     const b = await target.boundingBox();
     return 1800 - (b?.x ?? 0) - (b?.width ?? 0);
   };
-  expect(await right(bar.getByRole("button", { name: "Settings", exact: true }))).toBeCloseTo(243.7, 0);
+  expect(await right(bar.getByRole("button", { name: "Settings", exact: true }))).toBeCloseTo(236.7, 0);
   expect(await right(page.getByTestId("clock"))).toBeCloseTo(14, 0);
 });

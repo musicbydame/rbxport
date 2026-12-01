@@ -26,6 +26,21 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByTestId("browser-title")).toContainText("Tracks)");
 });
 
+test("the shell loads both Dame fonts and themes the library rail", async ({ page }) => {
+  const loaded = await page.evaluate(async () => {
+    const faces = await Promise.all([
+      document.fonts.load('400 14px "Apfel Grotezk"'),
+      document.fonts.load('600 14px "Apfel Grotezk"'),
+    ]);
+    return faces.map((matches) => matches.some((font) => font.status === "loaded"));
+  });
+  expect(loaded).toEqual([true, true]);
+
+  const activeSource = page.getByRole("tablist", { name: "Library sources" }).getByRole("tab", { selected: true });
+  await expect(activeSource).toHaveCSS("color", "rgb(255, 111, 181)");
+  await expect(activeSource.locator("svg")).toHaveAttribute("stroke", "currentColor");
+});
+
 test("the tree is the measured width", async ({ page }) => {
   // browseSetting.xml TreeView 319 including the rail.
   const expected = await token(page, "--s-tree-w");

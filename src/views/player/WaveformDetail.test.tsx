@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 /**
- * A wheel can cross the PCM/PWV7 boundary before the passive fetch effect
+ * A wheel can cross the PCM/PWV5 boundary before the passive fetch effect
  * runs. The previous render's bytes must never be decoded by the new path in
  * that intervening layout frame.
  */
@@ -13,9 +13,8 @@ const drawn = vi.hoisted(() => ({ wave: vi.fn(), pcm: vi.fn() }));
 vi.mock("@/canvas", () => ({
   drawWave: drawn.wave,
   drawPcmWave: drawn.pcm,
-  strideOf: (palette: string, detail: boolean) => palette === "3band" ? 3 : palette === "blue" ? 1 : detail ? 2 : 6,
+  strideOf: (palette: string, detail: boolean) => palette === "blue" ? 1 : detail ? 2 : 6,
   waveformKindOf: (palette: string, detail: boolean) => ({
-    "3band": detail ? "bandsDetail" : "bands",
     blue: detail ? "monoDetail" : "mono",
     rgb: detail ? "colourDetail" : "colour",
   })[palette],
@@ -60,7 +59,7 @@ const settle = () => act(async () => {
 let host: HTMLDivElement;
 let root: Root;
 let pcm: Deferred<Uint8Array>;
-let pwv7: Deferred<Uint8Array>;
+let pwv5: Deferred<Uint8Array>;
 let fetchPcm: ReturnType<typeof vi.fn>;
 
 function render(pcmWindow?: { fromMs: number; toMs: number; drawFromMs: number; drawToMs: number }) {
@@ -82,11 +81,11 @@ beforeEach(() => {
   drawn.wave.mockReset();
   drawn.pcm.mockReset();
   pcm = deferred<Uint8Array>();
-  pwv7 = deferred<Uint8Array>();
+  pwv5 = deferred<Uint8Array>();
   fetchPcm = vi.fn(() => pcm.promise);
   __setBackend({
     trackPcmWaveform: fetchPcm,
-    trackWaveform: () => pwv7.promise,
+    trackWaveform: () => pwv5.promise,
     onAnalysisChanged: () => () => {},
     onAnalysisProgress: () => () => {},
   } as unknown as Backend);
@@ -108,27 +107,27 @@ afterEach(() => {
   __setBackend(null);
 });
 
-describe("wheel crossing from PCM back to PWV7", () => {
+describe("wheel crossing from PCM back to PWV5", () => {
   it("never gives the normal renderer the previous PCM byte layout", async () => {
     const pcmBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-    const pwvBytes = new Uint8Array([90, 50, 20, 80, 40, 10]);
+    const pwvBytes = new Uint8Array([90, 50, 20, 80]);
 
     render({ fromMs: 0, toMs: 4_000, drawFromMs: 1_000, drawToMs: 3_000 });
     await settle();
     pcm.resolve(pcmBytes);
     await settle();
-    expect(drawn.pcm).toHaveBeenCalledWith(expect.anything(), pcmBytes, expect.any(Number), expect.any(Number), "3band", expect.anything(), expect.anything());
+    expect(drawn.pcm).toHaveBeenCalledWith(expect.anything(), pcmBytes, expect.any(Number), expect.any(Number), "rgb", expect.anything(), expect.anything());
 
     // This is the render a wheel event produces on its first tick out of the
-    // PCM range. Layout effects run before the normal PWV7 fetch can settle.
+    // PCM range. Layout effects run before the normal PWV5 fetch can settle.
     drawn.wave.mockClear();
     render();
     expect(drawn.wave).not.toHaveBeenCalled();
 
-    pwv7.resolve(pwvBytes);
+    pwv5.resolve(pwvBytes);
     await settle();
     expect(drawn.wave).toHaveBeenLastCalledWith(
-      expect.anything(), pwvBytes, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything(),
+      expect.anything(), pwvBytes, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything(),
     );
   });
 });
@@ -151,7 +150,7 @@ describe("PCM read-ahead", () => {
     await settle();
     expect(fetchPcm).toHaveBeenCalledTimes(2);
     expect(fetchPcm).toHaveBeenLastCalledWith("wheel-race-track", 1500, 7500, 7500);
-    expect(drawn.pcm).toHaveBeenLastCalledWith(expect.anything(), first, expect.any(Number), expect.any(Number), "3band", {
+    expect(drawn.pcm).toHaveBeenLastCalledWith(expect.anything(), first, expect.any(Number), expect.any(Number), "rgb", {
       from: 3500 / 6000, to: 5500 / 6000,
     }, expect.anything());
     render({ fromMs: 1600, toMs: 7600, drawFromMs: 3600, drawToMs: 5600 });
@@ -160,7 +159,7 @@ describe("PCM read-ahead", () => {
     expect(drawn.pcm.mock.calls.every(call => call[1] === first)).toBe(true);
     pcm.resolve(next);
     await settle();
-    expect(drawn.pcm).toHaveBeenLastCalledWith(expect.anything(), next, expect.any(Number), expect.any(Number), "3band", {
+    expect(drawn.pcm).toHaveBeenLastCalledWith(expect.anything(), next, expect.any(Number), expect.any(Number), "rgb", {
       from: (3600 - 1500) / 6000, to: (5600 - 1500) / 6000,
     }, expect.anything());
   });
@@ -324,7 +323,7 @@ describe("PCM read-ahead", () => {
     await settle();
     expect(drawn.pcm).not.toHaveBeenCalled();
     render({ fromMs: 30100, toMs: 36100, drawFromMs: 32100, drawToMs: 34100 });
-    expect(drawn.pcm).toHaveBeenLastCalledWith(expect.anything(), current, expect.any(Number), expect.any(Number), "3band", {
+    expect(drawn.pcm).toHaveBeenLastCalledWith(expect.anything(), current, expect.any(Number), expect.any(Number), "rgb", {
       from: 2100 / 6000, to: 4100 / 6000,
     }, expect.anything());
   });
@@ -339,7 +338,7 @@ describe("backing store (#346)", () => {
       act(() => root.render(
         <WaveformDetail trackId="wheel-race-track" progress={0.5} span={0.02} width={2354} height={133} detail />,
       ));
-      pwv7.resolve(new Uint8Array(3 * 2000).fill(40));
+      pwv5.resolve(new Uint8Array(2 * 2000).fill(40));
       await settle();
       const canvas = host.querySelector("canvas");
       // A 16pt-quantised store was 2,368pt (4,736 px) squeezed onto 4,708.
@@ -353,8 +352,7 @@ describe("backing store (#346)", () => {
 });
 
 describe("overview without the palette's tag (#372)", () => {
-  // A stick exported before 3Band data existed has no .2EX: rekordbox's deck
-  // overview then shows the .DAT's PWAV in blue (UiPlayer::updateTrackData).
+  // If the color overview is missing, the deck falls back to the .DAT's blue PWAV.
   const pwav = new Uint8Array(400).fill(0x35);
 
   function overview(tags: Partial<Record<string, Uint8Array>>) {
@@ -371,32 +369,32 @@ describe("overview without the palette's tag (#372)", () => {
     return asked;
   }
 
-  it("draws the .DAT's PWAV in blue when the 3Band PWV6 is missing", async () => {
+  it("draws the .DAT's PWAV in blue when the RGB PWV4 is missing", async () => {
     const asked = overview({ mono: pwav });
-    act(() => root.render(<WaveformDetail trackId="no-2ex-track" progress={0.5} span={1} width={400} height={40} />));
+    act(() => root.render(<WaveformDetail trackId="no-color-track" progress={0.5} span={1} width={400} height={40} />));
     await settle();
-    expect(asked).toEqual(["bands", "mono"]);
+    expect(asked).toEqual(["colour", "mono"]);
     expect(drawn.wave).toHaveBeenLastCalledWith(
       expect.anything(), pwav, expect.any(Number), expect.any(Number), "blue", false, false, expect.anything(),
     );
   });
 
-  it("draws the PWV6 when it is there, without asking for the PWAV", async () => {
-    const pwv6 = new Uint8Array(1_200 * 3).fill(20);
-    const asked = overview({ bands: pwv6, mono: pwav });
-    act(() => root.render(<WaveformDetail trackId="with-2ex-track" progress={0.5} span={1} width={400} height={40} />));
+  it("draws the PWV4 when it is there, without asking for the PWAV", async () => {
+    const pwv4 = new Uint8Array(1_200 * 6).fill(20);
+    const asked = overview({ colour: pwv4, mono: pwav });
+    act(() => root.render(<WaveformDetail trackId="with-color-track" progress={0.5} span={1} width={400} height={40} />));
     await settle();
-    expect(asked).toEqual(["bands"]);
+    expect(asked).toEqual(["colour"]);
     expect(drawn.wave).toHaveBeenLastCalledWith(
-      expect.anything(), pwv6, expect.any(Number), expect.any(Number), "3band", false, false, expect.anything(),
+      expect.anything(), pwv4, expect.any(Number), expect.any(Number), "rgb", false, false, expect.anything(),
     );
   });
 
   it("does not put the PWAV in the detail, which has no such fallback", async () => {
     const asked = overview({ mono: pwav });
-    act(() => root.render(<WaveformDetail trackId="no-2ex-detail" progress={0.5} span={0.02} width={400} height={80} detail />));
+    act(() => root.render(<WaveformDetail trackId="no-color-detail" progress={0.5} span={0.02} width={400} height={80} detail />));
     await settle();
-    expect(asked).toEqual(["bandsDetail"]);
+    expect(asked).toEqual(["colourDetail"]);
     expect(drawn.wave).not.toHaveBeenCalled();
   });
 });
@@ -419,11 +417,11 @@ describe("a waveform being drawn by an analysis", () => {
     } as unknown as Backend);
     act(() => root.render(<WaveformDetail trackId="drawing-track" progress={0.5} span={1} width={400} height={40} />));
     await settle();
-    const quarter = new Uint8Array(1_200 * 3).fill(30, 0, 300 * 3);
+    const quarter = new Uint8Array(1_200 * 6).fill(30, 0, 300 * 6);
     fetches[0]?.resolve(quarter);
     await settle();
     expect(drawn.wave).toHaveBeenLastCalledWith(
-      expect.anything(), quarter, expect.any(Number), expect.any(Number), "3band", false, false, expect.anything(),
+      expect.anything(), quarter, expect.any(Number), expect.any(Number), "rgb", false, false, expect.anything(),
     );
 
     // Another track's progress is not this deck's.
@@ -439,18 +437,18 @@ describe("a waveform being drawn by an analysis", () => {
     expect(drawn.wave.mock.calls.length).toBeGreaterThan(0);
     for (const call of drawn.wave.mock.calls) expect(call[1]).toEqual(quarter);
 
-    const half = new Uint8Array(1_200 * 3).fill(30, 0, 600 * 3);
+    const half = new Uint8Array(1_200 * 6).fill(30, 0, 600 * 6);
     fetches[1]?.resolve(half);
     await settle();
     expect(drawn.wave).toHaveBeenLastCalledWith(
-      expect.anything(), half, expect.any(Number), expect.any(Number), "3band", false, false, expect.anything(),
+      expect.anything(), half, expect.any(Number), expect.any(Number), "rgb", false, false, expect.anything(),
     );
   });
 });
 
 
 it.each(["empty", "rejected", "valid"] as const)("waveform remount recovery: %s first read", async (first) => {
-  const bytes = new Uint8Array([90, 50, 20, 80, 40, 10]);
+  const bytes = new Uint8Array([90, 50, 20, 80]);
   const read = vi.fn().mockResolvedValue(bytes);
   if (first === "empty") read.mockResolvedValueOnce(new Uint8Array());
   else if (first === "rejected") read.mockRejectedValueOnce(new Error("temporary read failure"));
@@ -463,7 +461,7 @@ it.each(["empty", "rejected", "valid"] as const)("waveform remount recovery: %s 
   show();
   await settle();
   expect(read).toHaveBeenCalledTimes(first === "valid" ? 1 : 2);
-  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything());
+  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything());
 });
 
 it("keeps an unavailable waveform blank without retrying on ordinary renders", async () => {
@@ -480,7 +478,7 @@ it("keeps an unavailable waveform blank without retrying on ordinary renders", a
 
 it("shares a pending waveform read across a remount", async () => {
   const pending = deferred<Uint8Array>();
-  const bytes = new Uint8Array([90, 50, 20, 80, 40, 10]);
+  const bytes = new Uint8Array([90, 50, 20, 80]);
   const read = vi.fn(() => pending.promise);
   __setBackend({ trackWaveform: read, onAnalysisChanged: () => () => {}, onAnalysisProgress: () => () => {} } as unknown as Backend);
   const show = () => act(() => root.render(<WaveformDetail trackId="generated-pending-recovery" progress={0.5} span={1} width={400} height={80} detail />));
@@ -492,13 +490,13 @@ it("shares a pending waveform read across a remount", async () => {
   expect(read).toHaveBeenCalledTimes(1);
   pending.resolve(bytes);
   await settle();
-  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything());
+  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything());
 });
 
 it.each([false, true])("an invalidated old read cannot replace newer cached bytes (empty=%s)", async (empty) => {
   const old = deferred<Uint8Array>();
   const next = deferred<Uint8Array>();
-  const bytes = new Uint8Array([90, 50, 20, 80, 40, 10]);
+  const bytes = new Uint8Array([90, 50, 20, 80]);
   const read = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
   let changed = (_id: string) => {};
   __setBackend({ trackWaveform: read,
@@ -520,7 +518,7 @@ it.each([false, true])("an invalidated old read cannot replace newer cached byte
   show();
   await settle();
   expect(read).toHaveBeenCalledTimes(2);
-  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything());
+  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything());
 });
 
 
@@ -528,7 +526,7 @@ it.each([false, true])("refreshes a previously loaded track after analysis chang
   const a = `generated-unloaded-A-${hidden}`;
   const b = `generated-unloaded-B-${hidden}`;
   const before = new Uint8Array([1, 1, 1, 1, 1, 1]);
-  const after = new Uint8Array([90, 50, 20, 80, 40, 10]);
+  const after = new Uint8Array([90, 50, 20, 80]);
   let updated = false;
   const listeners = new Set<(id: string) => void>();
   const read = vi.fn((id: string) => Promise.resolve(id === a && updated ? after : before));
@@ -538,7 +536,7 @@ it.each([false, true])("refreshes a previously loaded track after analysis chang
   } as unknown as Backend);
   const show = (id: string) => act(() => root.render(<WaveformDetail trackId={id} progress={0.5} span={1} width={400} height={80} detail />));
   show(a); await settle();
-  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), before, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything());
+  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), before, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything());
   if (hidden) act(() => root.render(null));
   else show(b);
   await settle();
@@ -546,13 +544,13 @@ it.each([false, true])("refreshes a previously loaded track after analysis chang
   act(() => { for (const listener of listeners) listener(a); }); await settle();
   show(a); await settle();
   expect(read.mock.calls.filter(([id]) => id === a)).toHaveLength(2);
-  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), after, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything());
+  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), after, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything());
 });
 
 
 describe("explicit deck load waveform reads", () => {
   it.each(["empty", "rejected", "positive"] as const)("retries %s only when explicitly loaded again", async first => {
-    const bytes = new Uint8Array([90, 50, 20, 80, 40, 10]);
+    const bytes = new Uint8Array([90, 50, 20, 80]);
     const read = vi.fn().mockResolvedValue(bytes);
     if (first === "empty") read.mockResolvedValueOnce(new Uint8Array());
     else if (first === "rejected") read.mockRejectedValueOnce(new Error("companion unavailable"));
@@ -565,12 +563,12 @@ describe("explicit deck load waveform reads", () => {
     expect(read).toHaveBeenCalledTimes(1);
     show(2); await settle();
     expect(read).toHaveBeenCalledTimes(first === "positive" ? 1 : 2);
-    expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything());
+    expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything());
   });
 
   it.each([false, true])("shares a pending load then retries its miss once for the newer intent (empty=%s)", async empty => {
     const pending = deferred<Uint8Array>();
-    const bytes = new Uint8Array([90, 50, 20, 80, 40, 10]);
+    const bytes = new Uint8Array([90, 50, 20, 80]);
     const read = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(bytes);
     __setBackend({ trackWaveform: read, onAnalysisChanged: () => () => {}, onAnalysisProgress: () => () => {} } as unknown as Backend);
     const show = (loadIntent: number) => act(() => root.render(
@@ -584,12 +582,12 @@ describe("explicit deck load waveform reads", () => {
     expect(drawn.wave).toHaveBeenCalledTimes(1);
     show(3); await settle();
     expect(read).toHaveBeenCalledTimes(empty ? 2 : 1);
-    expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything());
+    expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything());
   });
 
   it.each([false, true])("ignores a retired track reply after a new load commits (empty=%s)", async empty => {
     const old = deferred<Uint8Array>();
-    const bytes = new Uint8Array([90, 50, 20, 80, 40, 10]);
+    const bytes = new Uint8Array([90, 50, 20, 80]);
     const read = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue(bytes);
     __setBackend({ trackWaveform: read, onAnalysisChanged: () => () => {}, onAnalysisProgress: () => () => {} } as unknown as Backend);
     const show = (id: string, loadIntent: number) => act(() => root.render(
@@ -603,7 +601,7 @@ describe("explicit deck load waveform reads", () => {
     expect(drawn.wave).not.toHaveBeenCalled();
     show(`explicit-retired-B-${empty}`, 4); await settle();
     expect(read).toHaveBeenCalledTimes(2);
-    expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything());
+    expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything());
   });
 });
 
@@ -611,7 +609,7 @@ describe("explicit deck load waveform reads", () => {
 it.each([false, true])("two visible views share one bounded retry (still missing=%s)", async missing => {
   const old = deferred<Uint8Array>();
   const fresh = deferred<Uint8Array>();
-  const bytes = new Uint8Array([90, 50, 20, 80, 40, 10]);
+  const bytes = new Uint8Array([90, 50, 20, 80]);
   const read = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise).mockResolvedValue(new Uint8Array());
   __setBackend({ trackWaveform: read, onAnalysisChanged: () => () => {}, onAnalysisProgress: () => () => {} } as unknown as Backend);
   const show = (loadIntent: number) => act(() => root.render(<>
@@ -650,7 +648,7 @@ it.each(["unmount", "pcm"] as const)("retires a pending retry on %s", async chan
 it("retires a pending retry when a newer analysis edition starts", async () => {
   const old = deferred<Uint8Array>();
   const fresh = deferred<Uint8Array>();
-  const bytes = new Uint8Array([90, 50, 20, 80, 40, 10]);
+  const bytes = new Uint8Array([90, 50, 20, 80]);
   const read = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
   let changed = (_id: string) => {};
   __setBackend({ trackWaveform: read,
@@ -668,25 +666,25 @@ it("retires a pending retry when a newer analysis edition starts", async () => {
   old.resolve(new Uint8Array()); await settle();
   expect(read).toHaveBeenCalledTimes(2);
   fresh.resolve(bytes); await settle();
-  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "3band", true, false, expect.anything());
+  expect(drawn.wave).toHaveBeenLastCalledWith(expect.anything(), bytes, expect.any(Number), expect.any(Number), "rgb", true, false, expect.anything());
 });
 
 
 it("retires a queued retry when the palette changes", async () => {
   const old = deferred<Uint8Array>();
   const bytes = new Uint8Array([0xff, 0xff, 0xff, 0xff]);
-  const read = vi.fn((_id: string, kind: string) => kind === "bandsDetail" ? old.promise : Promise.resolve(bytes));
+  const read = vi.fn((_id: string, kind: string) => kind === "colourDetail" ? old.promise : Promise.resolve(bytes));
   __setBackend({ trackWaveform: read, onAnalysisChanged: () => () => {}, onAnalysisProgress: () => () => {} } as unknown as Backend);
-  const show = (loadIntent: number, color: "3band" | "rgb") => act(() => root.render(
+  const show = (loadIntent: number, color: "rgb" | "blue") => act(() => root.render(
     <PreferencesProvider value={{ preferences: { ...DEFAULT_PREFERENCES, view: { ...DEFAULT_PREFERENCES.view, waveformColor: color } }, update: () => {}, reset: () => {} }}>
       <WaveformDetail trackId="pending-palette-change" loadIntent={loadIntent} progress={0.5} span={1} width={400} height={80} detail />
     </PreferencesProvider>,
   ));
-  show(1, "3band"); await settle();
-  show(2, "3band"); await settle();
+  show(1, "rgb"); await settle();
   show(2, "rgb"); await settle();
+  show(2, "blue"); await settle();
   drawn.wave.mockClear();
   old.resolve(new Uint8Array()); await settle();
-  expect(read.mock.calls.map(([, kind]) => kind)).toEqual(["bandsDetail", "colourDetail"]);
+  expect(read.mock.calls.map(([, kind]) => kind)).toEqual(["colourDetail", "monoDetail"]);
   expect(drawn.wave).not.toHaveBeenCalled();
 });

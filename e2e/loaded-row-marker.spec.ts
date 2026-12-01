@@ -25,7 +25,7 @@ test("confirmed loaded rows survive pause, hidden players and the independent br
   expect(await markers.first().evaluate(node => {
     const style = getComputedStyle(node); const box = node.getBoundingClientRect();
     return { width: box.width, height: box.height, colour: style.backgroundColor };
-  })).toEqual({ width: 7, height: 8, colour: "rgb(150, 150, 150)" });
+  })).toEqual({ width: 7, height: 8, colour: "rgb(172, 159, 183)" });
   await expect(markers.first().locator('xpath=ancestor::*[@role="row"]').locator('[data-col="trackNo"]')).toHaveText("2");
   await layout(page, "2 PLAYER");
   await cells.nth(3).click(); await page.keyboard.press("Shift+Enter");

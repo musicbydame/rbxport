@@ -955,11 +955,11 @@
 /* A button that cannot act sinks into the panel, its glyph and beat lines
    each a step dimmer, as the capture's undo and redo are. */
 .editButton:disabled { background: var(--c-pad-edit-off); color: var(--c-pad-edit-off-glyph); }
-.editButton:hover:not(:disabled) { background: #383838; color: #fff; }
+.editButton:hover:not(:disabled) { background: var(--dame-hover); color: var(--c-icon-on); }
 /* On — the metronome clicking, the grid cut or locked — the icon goes blue
    on the button's own grey, as rekordbox's metronome does. */
 .editButton[aria-pressed="true"] { color: var(--c-pad-edit-on); }
-.editButton[aria-pressed="true"]:hover:not(:disabled) { color: #70b1ff; }
+.editButton[aria-pressed="true"]:hover:not(:disabled) { color: var(--dame-music); }
 /* Each icon is drawn in its button's box, so it fills the button. */
 .editIcon { width: 100%; height: 100%; }
 .editIcon :global(.dim) { fill: var(--c-pad-label); }
@@ -982,7 +982,7 @@
   font-size: var(--f-size-sm);
   font-variant-numeric: tabular-nums;
 }
-.bpmField:hover:not(:disabled) { background: #202020; }
+.bpmField:hover:not(:disabled) { background: var(--dame-hover); }
 
 /* A pad is a dark well; a cue is a small bright square inside it, not a
    filled button. */
@@ -1012,7 +1012,7 @@
   color: var(--c-pad-label);
 }
 .pad[data-set] .padInner { background: var(--cue-colour, var(--c-pad-set)); color: var(--c-black); }
-.pad:hover:not(:disabled) { background: #383838; }
+.pad:hover:not(:disabled) { background: var(--dame-hover); }
 /* A pad and the ✕ that clears it. rekordbox shows the ✕ only while the
    pointer is over a set pad, 11pt square in its top right corner
    (`HotCuePad::resized` @0x10068ab20), drawn with skins/closeBtn.svg: an 8pt
@@ -1055,7 +1055,7 @@
   cursor: default;
 }
 .memoryLabel:disabled { color: var(--c-icon-off); }
-.memoryLabel:hover:not(:disabled) { background: #383838; }
+.memoryLabel:hover:not(:disabled) { background: var(--dame-hover); }
 
 .step {
   border: 0;
@@ -1069,7 +1069,7 @@
   padding: 0;
 }
 .step:disabled { color: var(--c-icon-off); }
-.step:hover:not(:disabled) { background: #383838; }
+.step:hover:not(:disabled) { background: var(--dame-hover); }
 
 /* AU / MA and Q share a shape: on is the pad blue, off is the row colour with
    dim text. */
@@ -1078,7 +1078,7 @@
   height: 20px;
   border: 1px solid var(--c-outline);
   border-radius: 2px;
-  background: #222;
+  background: var(--dame-raised);
   color: var(--c-text);
   font-size: var(--f-size-xs);
   font-weight: 700;
@@ -1088,8 +1088,8 @@
   align-self: center;
 }
 .chip[data-on] { border-color: var(--c-pad-active); background: var(--c-pad-active); color: var(--c-icon-on); }
-.chip:hover:not(:disabled) { background: #383838; border-color: #969696; color: #fff; }
-.chip[data-on]:hover:not(:disabled) { background: #4a82ed; border-color: #4a82ed; }
+.chip:hover:not(:disabled) { background: var(--dame-hover); border-color: var(--dame-edge); color: var(--c-icon-on); }
+.chip[data-on]:hover:not(:disabled) { background: var(--dame-accent-hover); border-color: var(--dame-accent-hover); }
 
 /* The beat count is the auto loop's button: a press loops that many beats
    from the head, and lit it is the loop that is playing. IN and RELOOP light
@@ -1116,8 +1116,8 @@ button.pageNumber:disabled { color: var(--c-icon-off); }
   font-weight: 700;
   padding: 0;
 }
-.pageNumber:hover:not(:disabled) { background: #383838; }
-.pageNumber[data-on]:hover:not(:disabled) { background: #4a82ed; }
+.pageNumber:hover:not(:disabled) { background: var(--dame-hover); }
+.pageNumber[data-on]:hover:not(:disabled) { background: var(--dame-accent-hover); }
 
 .padMenu {
   border: 0;
