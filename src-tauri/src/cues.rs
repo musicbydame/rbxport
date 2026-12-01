@@ -448,7 +448,8 @@ pub async fn delete_cue<R: tauri::Runtime>(
 }
 
 /// Convert Memory Cues to Hot Cues: each memory cue of the track, in order
-/// of position, becomes a hot cue in the next free slot from A, loops
+/// of position, becomes a hot cue in the next free slot from A to H (the
+/// eight pads a CDJ has, so at most eight), loops
 /// staying loops. The memory cues are kept [ASSUME: whether rekordbox keeps
 /// or removes them has not been recorded]. Resolves to how many were made;
 /// none when every slot is taken or there is nothing to convert.
@@ -497,10 +498,10 @@ pub async fn convert_memory_cues_to_hot<R: tauri::Runtime>(
 }
 
 /// Which hot cue each memory cue becomes: `(letter, in, out)`, memory cues
-/// by position into the free letters in order.
+/// by position into the free letters A-H in order.
 fn conversion_plan(cues: &[Cue]) -> Vec<(char, u32, u32)> {
     let taken: Vec<char> = cues.iter().filter_map(Cue::hot_letter).collect();
-    let mut free = ('A'..='P').filter(|letter| !taken.contains(letter));
+    let mut free = ('A'..='H').filter(|letter| !taken.contains(letter));
     let mut memory: Vec<&Cue> = cues.iter().filter(|c| c.is_memory()).collect();
     memory.sort_by_key(|c| c.position_ms);
     memory
@@ -1035,9 +1036,10 @@ mod tests {
         // B is taken; a loop and two plain memory cues, out of order.
         let cues = vec![cue(1, 2, 5_000, 0), cue(2, 0, 30_000, 0), cue(3, 0, 10_000, 14_000), cue(4, 0, 1_000, 0)];
         assert_eq!(conversion_plan(&cues), vec![('A', 1_000, 0), ('C', 10_000, 14_000), ('D', 30_000, 0)]);
-        // Sixteen slots: the seventeenth memory cue has nowhere to go.
+        // Eight pads, A-H: the ninth memory cue has nowhere to go.
         let many: Vec<Cue> = (0..17).map(|i| cue(i, 0, i * 1000, 0)).collect();
-        assert_eq!(conversion_plan(&many).len(), 16);
+        assert_eq!(conversion_plan(&many).last(), Some(&('H', 7_000, 0)));
+        assert_eq!(conversion_plan(&many).len(), 8);
         assert_eq!(conversion_plan(&[cue(1, 1, 0, 0)]), [] as [(char, u32, u32); 0]);
     }
 }

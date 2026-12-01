@@ -2463,9 +2463,9 @@ fn a_conversion_stops_at_the_last_free_hot_slot_and_a_track_with_no_memory_cues_
     let track = track_id(6);
     let announced = cue_announcements(&s);
 
-    // Fifteen of the sixteen slots taken, and two memory cues for the one
+    // Seven of the eight pads (A-H) taken, and two memory cues for the one
     // that is left.
-    for letter in 'A'..='O' {
+    for letter in 'A'..='G' {
         run(cues::add_cue(s.handle(), s.state(), track.clone(), CueKind::Hot(letter), 1_000)).unwrap();
     }
     run(cues::add_cue(s.handle(), s.state(), track.clone(), CueKind::Memory, 20_000)).unwrap();
@@ -2473,26 +2473,26 @@ fn a_conversion_stops_at_the_last_free_hot_slot_and_a_track_with_no_memory_cues_
 
     assert_eq!(run(cues::convert_memory_cues_to_hot(s.handle(), s.state(), track.clone())).unwrap(), 1);
     let cues = run(commands::track_cues(s.state(), track.clone())).unwrap();
-    assert_eq!(cues.len(), 18, "one cue written, and the memory cue with nowhere to go is untouched");
+    assert_eq!(cues.len(), 10, "one cue written, and the memory cue with nowhere to go is untouched");
     assert_eq!(
-        cues.iter().find(|c| c.letter == "P").unwrap().position_ms,
+        cues.iter().find(|c| c.letter == "H").unwrap().position_ms,
         20_000,
         "the earlier memory cue took the last slot"
     );
 
     // Every slot is taken now, so a second conversion writes nothing at all.
     assert_eq!(run(cues::convert_memory_cues_to_hot(s.handle(), s.state(), track.clone())).unwrap(), 0);
-    assert_eq!(run(commands::track_cues(s.state(), track.clone())).unwrap().len(), 18);
+    assert_eq!(run(commands::track_cues(s.state(), track.clone())).unwrap().len(), 10);
 
     // A track with no memory cues is the same no-op.
     let other = track_id(7);
     assert_eq!(run(cues::convert_memory_cues_to_hot(s.handle(), s.state(), other.clone())).unwrap(), 0);
     assert!(run(commands::track_cues(s.state(), other)).unwrap().is_empty());
 
-    // Seventeen for the setup and one for the conversion: neither no-op
+    // Nine for the setup and one for the conversion: neither no-op
     // announced anything, because neither wrote anything.
-    let announced = announced(18);
-    assert_eq!(announced.len(), 18);
+    let announced = announced(10);
+    assert_eq!(announced.len(), 10);
     assert!(announced.iter().all(|t| *t == track));
 }
 

@@ -31,6 +31,7 @@ import {
   GridShiftBackIcon, GridShiftForwardIcon, GridUndoIcon, GridWidenIcon, RecordIcon,
 } from "@/components/icons";
 import { formatBpm } from "@/lib/format";
+import { wholeBpm } from "@/lib/trackFilter";
 import {
   DETAIL_BARS,
   NO_BEATS,
@@ -440,6 +441,9 @@ export const CueMarkers = memo(function CueMarkers({
   );
 });
 
+/** Track tempos read as whole BPM, as the track list shows them. */
+const wholeBpmText = (bpmX100: number) => String(wholeBpm(bpmX100));
+
 /** A transition spans the actual ramp, clipped to the visible waveform. */
 const TempoMarkers = memo(function TempoMarkers({ grid, totalMs, window, overview = false }: {
   grid: TrackBeatGrid;
@@ -460,14 +464,14 @@ const TempoMarkers = memo(function TempoMarkers({ grid, totalMs, window, overvie
     if (!ramp) return <span key={mark.fromMs}
       className={`${styles.cueTempo} ${overview ? styles.overviewTempo : styles.detailTempo}`}
       style={{ left: `${left}%` }} data-testid={overview ? "overview-tempo" : "cue-tempo"} aria-hidden
-    >{formatBpm(mark.toBpmX100)}{overview ? "" : " BPM"}</span>;
+    >{wholeBpmText(mark.toBpmX100)}{overview ? "" : " BPM"}</span>;
     return <span key={mark.fromMs} className={`${styles.tempoRamp} ${overview ? styles.overviewRamp : ""}`}
       style={{ left: `${left}%`, width: `${(Math.min(to, mark.toMs) - Math.max(from, mark.fromMs)) / span * 100}%` }}
-      data-testid="tempo-ramp" title={`${formatBpm(mark.fromBpmX100)} → ${formatBpm(mark.toBpmX100)} BPM`}
+      data-testid="tempo-ramp" title={`${wholeBpmText(mark.fromBpmX100)} → ${wholeBpmText(mark.toBpmX100)} BPM`}
       aria-hidden>
-      <span>{formatBpm(mark.fromBpmX100)}{overview ? "" : " BPM"}</span>
+      <span>{wholeBpmText(mark.fromBpmX100)}{overview ? "" : " BPM"}</span>
       <span className={styles.tempoRampArrow} />
-      <span>{formatBpm(mark.toBpmX100)}{overview ? "" : " BPM"}</span>
+      <span>{wholeBpmText(mark.toBpmX100)}{overview ? "" : " BPM"}</span>
     </span>;
   })}</>;
 });
@@ -3248,6 +3252,24 @@ export const Player = memo(function Player({
             ))}
           </div>
         )}
+        {panel === "memory" && track ? (
+          /* The memory cues onto pads A-H (eight, as a CDJ has); hot cues go
+             to the USB on its next export and to a linked CDJ as they are. */
+          <div className={styles.sideTabs}>
+            <button
+              type="button"
+              className={styles.sideTab}
+              title={tip(memoryCueEditReason ?? "Load the first eight memory cues onto hot cues A-H")}
+              disabled={!memory.canEdit || cuesFor(cues, "memory").length === 0}
+              onClick={() => writeCue(async (edits) => {
+                await edits.convertMemoryCuesToHot(track.id);
+                setPanel("hotCue");
+              })}
+            >
+              LOAD AS HOT CUES
+            </button>
+          </div>
+        ) : null}
         <div className={styles.sideTabs} role="tablist" aria-label="Cue list view">
           {PANELS.map((tab) => (
             <button

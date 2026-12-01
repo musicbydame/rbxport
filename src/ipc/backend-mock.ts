@@ -1600,7 +1600,7 @@ export function createMockBackend(options: MockOptions = {}): Backend {
     convertMemoryCuesToHot: (track) => {
       const cues = cuesOf(track);
       const taken = new Set(cues.map((c) => c.letter));
-      const free = [..."ABCDEFGHIJKLMNOP"].filter((letter) => !taken.has(letter));
+      const free = [..."ABCDEFGH"].filter((letter) => !taken.has(letter));
       const memory = cues.filter((c) => c.memory).sort((a, b) => a.positionMs - b.positionMs);
       let made = 0;
       for (const cue of memory) {

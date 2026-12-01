@@ -24,7 +24,8 @@ import { useLoadedRows } from "@/store/useLoadedRows";
 import { useTrackView, type PendingEdits, type Seed } from "@/store/useTrackView";
 import { PAGE_SIZE } from "@/lib/rowCache";
 import { SEEDED_ROWS } from "@/lib/session";
-import { formatBitrate, formatBpm, formatBytes, formatDuration } from "@/lib/format";
+import { formatBitrate, formatBytes, formatDuration } from "@/lib/format";
+import { wholeBpm } from "@/lib/trackFilter";
 import {
   applyClick, clickSettles, cursorIn, cursorNeedsList, cursorOf, cursorTarget, emptySelection, extendSelection, inListOrder, pressModifier, pressSelects, selectAll,
   selectedTracks, type CursorMove, type ExtendMove, type SelectionState,
@@ -127,7 +128,7 @@ export function cellText(row: RowDto, key: Column["key"], colorNames: readonly s
     case "label": return row.label;
     case "comment": return row.comment;
     case "key": return row.key;
-    case "bpm": return formatBpm(row.bpmX100);
+    case "bpm": return row.bpmX100 > 0 ? String(wholeBpm(row.bpmX100)) : "";
     case "duration": return formatDuration(row.durationSec);
     case "rating": return "";
     case "fileName": return row.fileName ?? "";

@@ -329,7 +329,7 @@ describe("the whole artwork's list (#575)", () => {
     // only the shape of the Summary renderer.
     expect(first?.textContent).toBe("Something In The Air (Radio Edit)");
     expect([...(second?.children ?? [])].map((part) => part.textContent)).toEqual([
-      "The Temper Trap", "122.00", "Dbm",
+      "The Temper Trap", "122", "Dbm",
     ]);
     // An unanalysed row leaves both unavailable values empty.
     const missing = [...host.querySelectorAll<HTMLElement>('[data-col="summary"]')]
