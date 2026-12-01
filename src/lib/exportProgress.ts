@@ -5,7 +5,7 @@ export function isExportActive(job: ExportProgress): boolean { return active.has
 export function canStopExport(job: ExportProgress): boolean {
   return job.canCancel ?? ["preparing", "planning", "checking", "converting", "copying", "database"].includes(job.state);
 }
-const unmeasured = new Set(["recovering", "database", "verifying-all", "verifying", "publishing", "finalizing", "ejecting", "failed", "cancelled"]);
+const unmeasured = new Set(["recovering", "database", "verifying-all", "verifying", "finalizing", "ejecting", "failed", "cancelled"]);
 /** How far through the current stage the export is, or undefined when the stage reports no measure. */
 export function stagePercent(job: ExportProgress): number | undefined {
   if (job.state === "done") return 100;

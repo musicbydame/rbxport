@@ -22,11 +22,16 @@ describe("export stage feedback", () => {
     expect(formatElapsed(5_000)).toBe("0:05");
     expect(formatElapsed(3_725_000)).toBe("1:02:05");
   });
-  it("never invents a percentage for database, recovery, or publication", () => {
-    for (const state of ["database", "recovering", "verifying", "publishing", "finalizing"] as const) {
+  it("never invents a percentage for database, recovery, or finalizing", () => {
+    for (const state of ["database", "recovering", "verifying", "finalizing"] as const) {
       expect(stagePercent({ ...job, state, done: 4 })).toBeUndefined();
       expect(isExportActive({ ...job, state })).toBe(true);
     }
+  });
+  it("measures publication by files published, once it reports a total", () => {
+    expect(stagePercent({ ...job, state: "publishing", done: 3, total: 4 })).toBe(75);
+    expect(stagePercent({ ...job, state: "publishing", done: 0, total: 0 })).toBeUndefined();
+    expect(isExportActive({ ...job, state: "publishing" })).toBe(true);
   });
   it("distinguishes the optional full scan from staged verification", () => {
     const t = (text: string) => text;

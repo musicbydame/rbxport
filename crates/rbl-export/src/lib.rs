@@ -2290,8 +2290,9 @@ fn export_cancellable_inner(
         return Err(ExportError::Conflict("The device changed during sync. Close other writers and retry.".into()));
     }
     if cancelled() { return Err(ExportError::Cancelled); }
-    progress(&ExportProgress { stage: "publishing", done: 0, total: 0, title: String::new(), reused: report.reused, copied: report.tracks_added + report.tracks_updated, converted: report.converted, ..Default::default() });
-    if let Err(error) = save_phase("publication", || publication.commit_retained(&files)) {
+    let mut publishing = |done, total| progress(&ExportProgress { stage: "publishing", done, total, title: String::new(), reused: report.reused, copied: report.tracks_added + report.tracks_updated, converted: report.converted, ..Default::default() });
+    publishing(0, 0);
+    if let Err(error) = save_phase("publication", || publication.commit_retained_with(&files, publishing)) {
         if rbl_core::durable::Publication::validation_pending(destination, PUBLICATION) {
             if let Err(rollback) = publication.rollback() {
                 return Err(PublicationError::CommitRecoveryRequired { cause: error, rollback }.into());

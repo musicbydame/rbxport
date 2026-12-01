@@ -11,8 +11,29 @@ use std::time::Duration;
 /// skipped. Any other error from either call fails, so this is stricter than
 /// tolerating every error from `F_FULLFSYNC` alone.
 pub fn sync_dir(path: &Path) -> std::io::Result<()> {
+    sync_dir_with(path, flush)
+}
+
+/// [`sync_dir`] with a plain `fsync`; see [`fsync`]. A batch of these must
+/// end with one [`sync_dir`] or [`flush`] on the same device.
+fn fsync_dir(path: &Path) -> std::io::Result<()> {
+    sync_dir_with(path, fsync)
+}
+
+/// A plain `fsync`: on macOS the data reaches the drive in the order it was
+/// written but may still sit in the drive's cache. One `F_FULLFSYNC` later
+/// empties that cache for the whole device, so a batch of N files pays for
+/// one cache flush instead of N, which on a USB 2.0 stick is most of the time.
+fn fsync(file: &std::fs::File) -> std::io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    return rustix::fs::fsync(file).map_err(std::io::Error::from);
+    #[cfg(not(target_vendor = "apple"))]
+    flush(file)
+}
+
+fn sync_dir_with(path: &Path, sync: fn(&std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
     #[cfg(unix)]
-    if let Err(error) = flush(&std::fs::File::open(path)?) {
+    if let Err(error) = sync(&std::fs::File::open(path)?) {
         // Some removable filesystems mounted by macOS, notably exFAT, allow
         // the file and rename flushes above but reject fsync on a directory
         // with ENOTSUP (os error 45). The directory flush is an extra
@@ -23,7 +44,7 @@ pub fn sync_dir(path: &Path) -> std::io::Result<()> {
         }
     }
     #[cfg(not(unix))]
-    let _ = path;
+    let _ = (path, sync);
     Ok(())
 }
 
@@ -211,7 +232,10 @@ fn at<'a>(action: &'static str, path: &'a Path) -> impl FnOnce(std::io::Error) -
 }
 
 pub fn create_dir_all(path: impl AsRef<Path>) -> std::io::Result<()> {
-    let path = path.as_ref();
+    create_dir_all_with(path.as_ref(), sync_dir)
+}
+
+fn create_dir_all_with(path: &Path, sync_dir: fn(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
     let mut missing = Vec::new();
     let mut at = path;
     while !at.exists() {
@@ -570,8 +594,13 @@ impl Publication {
     }
     /// Publish while retaining both generations until independent validation.
     pub fn commit_retained(&self, paths: &[PathBuf]) -> std::io::Result<()> {
+        self.commit_retained_with(paths, |_, _| {})
+    }
+
+    /// [`Self::commit_retained`], reporting (published, total) per entry.
+    pub fn commit_retained_with(&self, paths: &[PathBuf], progress: impl FnMut(usize, usize)) -> std::io::Result<()> {
         write(&self.stage.path().join(".verification-required"), b"1")?;
-        self.commit(paths)
+        self.commit_with(paths, progress)
     }
 
     /// Mark independently verified files committed before reclaiming old images.
@@ -746,6 +775,10 @@ impl Publication {
     /// Missing staged files mean deletion. Paths are relative to root, and
     /// are the names the files are published under.
     pub fn commit(&self, paths: &[std::path::PathBuf]) -> std::io::Result<()> {
+        self.commit_with(paths, |_, _| {})
+    }
+
+    fn commit_with(&self, paths: &[std::path::PathBuf], mut progress: impl FnMut(usize, usize)) -> std::io::Result<()> {
         self.check_root()?;
         validate_paths(paths)?;
         self.prepare_overlapping_moves(paths)?;
@@ -766,7 +799,7 @@ impl Publication {
                 std::fs::OpenOptions::new()
                     .write(true)
                     .open(&image)
-                    .and_then(|file| flush(&file))
+                    .and_then(|file| fsync(&file))
                     .map_err(at("flush", &image))?;
             }
             let target = self.root.join(path);
@@ -787,8 +820,10 @@ impl Publication {
         }
         // Flush each directory once, children before parents.
         for directory in directories.iter().rev() {
-            sync_dir(directory)?;
+            fsync_dir(directory)?;
         }
+        // `write` ends in a full flush: the one drive-cache barrier for every
+        // image and directory above, before the journal can exist.
         write(
             &self.stage.path().join("publication.json"),
             &serde_json::to_vec(&entries)?,
@@ -798,7 +833,7 @@ impl Publication {
         // This run wrote the journal and holds the lock: nothing else can
         // have changed the device since, and a file that looks newer only
         // has a clock ahead of this one (FAT keeps local time with no zone).
-        Self::finish(&self.root, &self.journal, false)
+        Self::finish_with(&self.root, &self.journal, false, &mut progress)
     }
 
     pub fn recover(root: &Path, name: &str) -> std::io::Result<()> {
@@ -961,10 +996,18 @@ impl Publication {
         Ok(Some(kept_paths))
     }
 
-    #[allow(clippy::too_many_lines, reason = "one ordered roll-forward over the journal")]
     /// `replay`: the journal was left by a run that stopped, so the device
     /// may have been written to since; see [`check_external_changes`].
     fn finish(root: &Path, journal: &Path, replay: bool) -> std::io::Result<()> {
+        Self::finish_with(root, journal, replay, &mut |_, _| {})
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one ordered roll-forward over the journal")]
+    /// [`Self::finish`], reporting (published, total) after each entry.
+    /// Each rename is followed by a plain `fsync` of its directories, which
+    /// keeps them reaching the drive in order; one full flush at the end
+    /// makes the whole batch durable before the journal can be retired.
+    fn finish_with(root: &Path, journal: &Path, replay: bool, progress: &mut dyn FnMut(usize, usize)) -> std::io::Result<()> {
         if journal.join(".rollback").try_exists()? { return Self::rollback_at(root, journal); }
         let record = journal.join("publication.json");
         let entries: Vec<PublicationEntry> = serde_json::from_slice(
@@ -1006,10 +1049,10 @@ impl Publication {
             if let Some(from) = moves.get(&entry.path) {
                 let source = root.join(from);
                 if source.try_exists()? && !target.try_exists()? {
-                    if let Some(parent) = target.parent() { create_dir_all(parent)?; }
+                    if let Some(parent) = target.parent() { create_dir_all_with(parent, fsync_dir)?; }
                     rename(&source, &target)?;
-                    sync_dir(source.parent().unwrap_or(root))?;
-                    sync_dir(target.parent().unwrap_or(root))?;
+                    fsync_dir(source.parent().unwrap_or(root))?;
+                    fsync_dir(target.parent().unwrap_or(root))?;
                 } else if source.try_exists()? || !target.try_exists()? {
                     return Err(std::io::Error::other("Relocated audio is ambiguous; recovery data retained"));
                 }
@@ -1022,10 +1065,10 @@ impl Publication {
                 // restore it. Never let a sidecar block real library recovery.
                 if !target.try_exists()? && previous.try_exists()? {
                     if let Some(parent) = target.parent() {
-                        create_dir_all(parent)?;
+                        create_dir_all_with(parent, fsync_dir)?;
                     }
                     rename(&previous, &target).map_err(at("restore", &target))?;
-                    sync_dir(target.parent().unwrap_or(root))?;
+                    fsync_dir(target.parent().unwrap_or(root))?;
                 }
                 return Ok(());
             }
@@ -1060,16 +1103,16 @@ impl Publication {
                             )));
                         }
                         if let Some(parent) = previous.parent() {
-                            create_dir_all(parent)?;
+                            create_dir_all_with(parent, fsync_dir)?;
                         }
                         rename(&target, &previous).map_err(at("set aside the previous", &target))?;
-                        sync_dir(target.parent().unwrap_or(root))?;
+                        fsync_dir(target.parent().unwrap_or(root))?;
                     }
                     if let Some(parent) = target.parent() {
-                        create_dir_all(parent).map_err(at("create the folder", parent))?;
+                        create_dir_all_with(parent, fsync_dir).map_err(at("create the folder", parent))?;
                     }
                     rename(&image, &target).map_err(at("publish", &target))?;
-                    sync_dir(target.parent().unwrap_or(root))?;
+                    fsync_dir(target.parent().unwrap_or(root))?;
                 } else if !target.try_exists()?
                     || (entry.had_target == Some(true) && !previous.try_exists()?)
                 {
@@ -1080,7 +1123,7 @@ impl Publication {
                     write(&incomplete, entry.path.to_string_lossy().as_bytes())?;
                     if previous.try_exists()? && !target.try_exists()? {
                         if let Some(parent) = target.parent() {
-                            create_dir_all(parent)?;
+                            create_dir_all_with(parent, fsync_dir)?;
                         }
                         copy(&previous, &target)?;
                     }
@@ -1103,14 +1146,14 @@ impl Publication {
                     )));
                 }
                 if let Some(parent) = previous.parent() {
-                    create_dir_all(parent)?;
+                    create_dir_all_with(parent, fsync_dir)?;
                 }
                 rename(&target, &previous).map_err(at("remove", &target))?;
-                sync_dir(target.parent().unwrap_or(root))?;
+                fsync_dir(target.parent().unwrap_or(root))?;
             }
             Ok(())
         };
-        for entry in &entries {
+        for (done, entry) in entries.iter().enumerate() {
             publish(entry).map_err(|error| {
                 // Every failure names the file it was publishing.
                 if error.to_string().contains(&*entry.path.to_string_lossy()) {
@@ -1119,7 +1162,11 @@ impl Publication {
                     at("publish", &entry.path)(error)
                 }
             })?;
+            progress(done + 1, entries.len());
         }
+        // The one drive-cache barrier for every rename above; `retire` must
+        // never make the journal's removal durable before them.
+        sync_dir(root)?;
         if journal.join(".verification-required").try_exists()? { return Ok(()); }
         Self::retire(root, journal)
     }
@@ -2361,6 +2408,20 @@ mod tests {
         assert_eq!(std::fs::read(root.path().join("a")).unwrap(), b"old a");
         assert_eq!(std::fs::read(root.path().join("b")).unwrap(), b"old b");
         Publication::recover(root.path(), ".journal").unwrap();
+    }
+
+    #[test]
+    fn publication_reports_progress_per_entry() {
+        let root = tempfile::tempdir().unwrap();
+        write_file(&root.path().join("old"), b"old");
+        let publication = Publication::new(root.path(), ".journal").unwrap();
+        write_file(&publication.stage().join("Contents/a/new.mp3"), b"new");
+        write_file(&publication.stage().join("db"), b"db");
+        let mut seen = Vec::new();
+        publication.commit_retained_with(&["Contents/a/new.mp3".into(), "db".into(), "old".into()], |done, total| seen.push((done, total))).unwrap();
+        assert_eq!(seen, [(1, 3), (2, 3), (3, 3)]);
+        assert_eq!(std::fs::read(root.path().join("Contents/a/new.mp3")).unwrap(), b"new");
+        assert!(!root.path().join("old").exists());
     }
 
     #[test]
