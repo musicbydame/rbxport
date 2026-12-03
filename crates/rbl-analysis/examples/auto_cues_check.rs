@@ -50,6 +50,7 @@ fn main() {
 
     let mut totals = [(0.0_f64, 0_u32); 6];
     let mut exact = [0_u32; 2]; // audio→user, wave→user, audio→phrase, wave→phrase
+    let mut intro_off: Vec<(f64, String)> = Vec::new(); // Intro cue minus first sound, in beats
     for (id, title, folder, analysis, length, bpm) in rows {
         let dat = rbl_anlz::resolve(&share, &analysis);
         let Ok(anlz) = rbl_anlz::Anlz::read(&dat) else { println!("{title}: no ANLZ\n"); continue };
@@ -115,6 +116,14 @@ fn main() {
                 println!("   bar {i:>3}  audio L{:.2} M{:.2} H{:.2}   wave L{:.2} M{:.2} H{:.2}", a.0, a.1, a.2, v.0, v.1, v.2);
             }
         }
+        // First sound: the first 20 ms frame above 5% of the loudest one.
+        let peak = frames.iter().map(|f| f.low + f.mid + f.high).fold(0.0_f32, f32::max);
+        if let (Some(first), Some(intro)) = (frames.iter().position(|f| f.low + f.mid + f.high > peak * 0.05), audio.first()) {
+            let first_ms = (first as u64 * u64::from(duration_ms) / frames.len() as u64) as u32;
+            let beat_ms = 6_000_000.0 / (bpm.max(1) as f64);
+            let off = (f64::from(intro.position_ms) - f64::from(first_ms)) / beat_ms;
+            intro_off.push((off, format!("{title}  (Intro {} ms, first sound {first_ms} ms, downbeats {:?})", intro.position_ms, &downbeats[..downbeats.len().min(3)])));
+        }
         let nearest = |ms: u32, set: &[u32]| set.iter().map(|&s| (bar_of(ms) - bar_of(s)).abs()).fold(f64::INFINITY, f64::min);
         println!("== {title}  ({:.1} BPM, decoded in {:.1}s)\n   {folder}", bpm as f64 / 100.0, decode.as_secs_f64());
         println!("   your hot cues (bar): {}", user.iter().map(|&u| format!("{:.1}", bar_of(u))).collect::<Vec<_>>().join(" "));
@@ -159,6 +168,11 @@ fn main() {
             }
         }
         println!();
+    }
+    let near = intro_off.iter().filter(|(o, _)| o.abs() <= 0.25).count();
+    println!("\nIntro cue vs first sound: {near} of {} within a quarter beat", intro_off.len());
+    for (o, t) in intro_off.iter().filter(|(o, _)| o.abs() > 0.25) {
+        println!("   {o:+.2} beats  {t}");
     }
     let avg = |(s, n): (f64, u32)| if n == 0 { "-".into() } else { format!("{:.2} bars over {n}", s / f64::from(n)) };
     println!("mean distance from each of your hot cues to the nearest auto cue: audio {} | waveform {}", avg(totals[0]), avg(totals[1]));

@@ -254,9 +254,23 @@ pub fn detect_arrangement_cues(
         return Vec::new();
     }
 
-    let bar_starts = build_bar_starts(beats, duration_ms, bpm_x100);
+    let mut bar_starts = build_bar_starts(beats, duration_ms, bpm_x100);
     if bar_starts.is_empty() {
         return Vec::new();
+    }
+    let first_sound = first_sound_ms(frames, duration_ms);
+    // rekordbox's grid can start a bar after the audio (tracks bounced from a
+    // DAW at 0 ms), so extend it back to cover the first sound.
+    if let (Some(sound), [a, b, ..]) = (first_sound, bar_starts.as_slice()) {
+        let bar_ms = b - a;
+        let mut prepend = Vec::new();
+        let mut t = *a;
+        while t > sound && t + bar_ms / 16 >= bar_ms {
+            t = t.saturating_sub(bar_ms);
+            prepend.push(t);
+        }
+        prepend.reverse();
+        bar_starts.splice(0..0, prepend);
     }
 
     let bars = extract_bar_features(frames, &bar_starts, duration_ms);
@@ -265,11 +279,14 @@ pub fn detect_arrangement_cues(
         return fallback_short_track(&bars);
     }
 
-    let first_bar = bars
-        .iter()
-        .position(|b| b.total >= 0.04)
-        .unwrap_or(0)
-        .min(n.saturating_sub(1));
+    // The Intro goes on the first downbeat at (or a 16th before) the first sound,
+    // so a CDJ cued there starts on the transient, and after any pickup.
+    let first_bar = match (first_sound, bar_starts.get(1).zip(bar_starts.first())) {
+        (Some(sound), Some((b, a))) => bars.iter().position(|bar| bar.start_ms + (b - a) / 16 >= sound),
+        _ => bars.iter().position(|b| b.total >= 0.04),
+    }
+    .unwrap_or(0)
+    .min(n.saturating_sub(1));
     let last_audible = bars
         .iter()
         .rposition(|b| b.total >= 0.08)
@@ -488,6 +505,17 @@ pub fn detect_arrangement_cues(
 }
 
 /// Builds bar downbeat timestamps in milliseconds.
+/// When the audio first rises above 5% of its loudest frame, if it ever does.
+fn first_sound_ms(frames: &[BandFrame], duration_ms: u32) -> Option<u32> {
+    let level = |f: &BandFrame| f.low + f.mid + f.high;
+    let peak = frames.iter().map(level).fold(0.0_f32, f32::max);
+    if peak <= 0.0 {
+        return None;
+    }
+    let i = frames.iter().position(|f| level(f) > peak * 0.05)?;
+    u32::try_from(i as u64 * u64::from(duration_ms) / frames.len() as u64).ok()
+}
+
 fn build_bar_starts(beats: &[ArrangementBeat], duration_ms: u32, bpm_x100: u32) -> Vec<u32> {
     let mut downbeats: Vec<u32> = beats
         .iter()
@@ -1267,6 +1295,29 @@ mod tests {
         assert_eq!(bar_of("Drop"), Some(48), "{cues:?}");
         assert_eq!(bar_of("Break 2"), Some(80), "{cues:?}");
         assert_eq!(bar_of("Drop 2"), Some(96), "{cues:?}");
+    }
+
+    /// Audio from 0 ms but rekordbox's grid starting a bar in: the Intro still
+    /// goes on the first sound. A pickup on beat 4 puts it on the next downbeat.
+    #[test]
+    fn intro_sits_on_the_first_sound() {
+        let (frames, _, duration_ms) = synthetic_edm_track();
+        let bar_ms = 1_875_u32;
+        let late_grid: Vec<ArrangementBeat> = (4..duration_ms / bar_ms * 4)
+            .map(|i| ArrangementBeat { beat_number: (i % 4 + 1) as u16, time_ms: i * bar_ms / 4 })
+            .collect();
+        let cues = detect_arrangement_cues(&frames, &late_grid, duration_ms, 12_800);
+        assert_eq!(cues[0].label, "Intro");
+        assert_eq!(cues[0].position_ms, 0, "{cues:?}");
+
+        let mut pickup = frames.clone();
+        let per_bar = frames.len() / (duration_ms / bar_ms) as usize;
+        // Silent first bar except its last beat.
+        pickup[..per_bar * 3 / 4].fill(BandFrame::default());
+        let full_grid: Vec<ArrangementBeat> =
+            (0..duration_ms / bar_ms * 4).map(|i| ArrangementBeat { beat_number: (i % 4 + 1) as u16, time_ms: i * bar_ms / 4 }).collect();
+        let cues = detect_arrangement_cues(&pickup, &full_grid, duration_ms, 12_800);
+        assert_eq!(cues[0].position_ms, bar_ms, "{cues:?}");
     }
 
     #[test]
