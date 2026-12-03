@@ -489,6 +489,7 @@ async function realBackend(): Promise<Backend> {
     onGridChanged: (listener) => subscribe<string>("grid:changed", listener),
     onAnalysisChanged: (listener) => subscribe<string>("analysis:changed", listener),
     onAnalysisProgress: (listener) => subscribe<string>("analysis:progress", listener),
+    onAnalysisDecoded: (listener) => subscribe<[string, number]>("analysis:decoded", ([id, fraction]) => listener(id, fraction)),
     reloadLibrary: () => invoke<number>("reload_library"),
     onMenu: (listener) => subscribe<string>("menu", listener),
     setMenuLabels: (labels, performance1) => invoke<void>("set_menu_labels", { labels, performance1 }),

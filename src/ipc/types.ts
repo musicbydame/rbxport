@@ -350,6 +350,8 @@ export interface Backend {
    * over the whole track. Returns its own unsubscribe.
    */
   onAnalysisProgress(listener: (trackId: string) => void): () => void;
+  /** How much of a track being analysed has decoded, 0 to 1. Returns its own unsubscribe. */
+  onAnalysisDecoded(listener: (trackId: string, fraction: number) => void): () => void;
 
   /**
    * Fires when the backend has finished loading the library.

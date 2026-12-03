@@ -46,7 +46,10 @@ const DRAWING_INTERVAL: std::time::Duration = std::time::Duration::from_millis(5
 /// has the track loaded.
 pub(crate) struct Drawing<'a> {
     /// Called with each snapshot: the waveform so far, over the whole track.
-    pub publish: &'a dyn Fn(rbl_analysis::waveform::Waveform),
+    /// `None` skips the second waveform pass: only the decode is reported.
+    pub publish: Option<&'a dyn Fn(rbl_analysis::waveform::Waveform)>,
+    /// Called as the file decodes with how much of it is read, 0 to 1.
+    pub decoded: &'a dyn Fn(f64),
     /// The track's length as the library has it, for a file whose container
     /// does not say how long it is.
     pub length_secs: Option<f64>,
@@ -184,6 +187,13 @@ pub async fn analyse_track<R: tauri::Runtime>(
             let _ = tauri::Emitter::emit(&app, "analysis:progress", &track);
         }
     };
+    let decoded = {
+        let app = app.clone();
+        let track = track_id.clone();
+        move |fraction: f64| {
+            let _ = tauri::Emitter::emit(&app, "analysis:decoded", (&track, fraction));
+        }
+    };
     let worker = Arc::clone(&state);
     let finished = blocking("analyse_track", move || {
         let state = worker;
@@ -191,8 +201,8 @@ pub async fn analyse_track<R: tauri::Runtime>(
             .and_then(|row| library.length_sec.get(row as usize).copied())
             .filter(|&secs| secs > 0)
             .map(f64::from);
-        let hook = Drawing { publish: &progress, length_secs };
-        let result = analyse_and_save_notated(&state, &library, &share, &track_id, preset, &settings, &editor, drawing.then_some(&hook), notation)?;
+        let hook = Drawing { publish: drawing.then_some(&progress as &dyn Fn(_)), decoded: &decoded, length_secs };
+        let result = analyse_and_save_notated(&state, &library, &share, &track_id, preset, &settings, &editor, Some(&hook), notation)?;
         // After the library has the key, as rekordbox writes the tag after
         // `modTrackKeyInfo` stores it. Only with the preference on, which is
         // what `key_tag` being sent says.
@@ -426,15 +436,18 @@ fn analyse_file_with(
     let mut fed = 0;
     let mut past_head = false;
     let mut shown = std::time::Instant::now();
+    let watched = drawing.and_then(|d| d.publish);
+    let mut read = 0usize;
     while let Some((chunk, frames)) = stream.next_frames() {
         creator.push(frames);
+        read += chunk.len();
         if past_head {
             if let Some(builder) = builder.as_mut() {
                 builder.push(chunk);
             }
         } else {
             head.extend_from_slice(chunk);
-            if drawing.is_some() || head.len() > cap {
+            if watched.is_some() || head.len() > cap {
                 let builder = builder.get_or_insert_with(|| rbl_analysis::waveform::Builder::new(stream.sample_rate()));
                 builder.push(&head[fed..]);
                 fed = head.len();
@@ -445,16 +458,24 @@ fn analyse_file_with(
                 past_head = true;
             }
         }
-        if let (Some(drawing), Some(builder)) = (drawing, builder.as_ref()) {
-            if shown.elapsed() >= DRAWING_INTERVAL {
-                (drawing.publish)(builder.snapshot(expected));
-                shown = std::time::Instant::now();
+        if let Some(drawing) = drawing.filter(|_| shown.elapsed() >= DRAWING_INTERVAL) {
+            if let (Some(publish), Some(builder)) = (watched, builder.as_ref()) {
+                publish(builder.snapshot(expected));
             }
+            #[allow(clippy::cast_precision_loss, reason = "sample counts well inside f64's exact range")]
+            let fraction = read as f64 / expected.max(1) as f64;
+            if expected > 0 {
+                (drawing.decoded)(fraction.min(1.0));
+            }
+            shown = std::time::Instant::now();
         }
     }
     // All of it, while the tempo, key and phrases are worked out.
-    if let (Some(drawing), Some(builder)) = (drawing, builder.as_ref()) {
-        (drawing.publish)(builder.snapshot(builder.samples()));
+    if let (Some(publish), Some(builder)) = (watched, builder.as_ref()) {
+        publish(builder.snapshot(builder.samples()));
+    }
+    if let Some(drawing) = drawing {
+        (drawing.decoded)(1.0);
     }
     if head.is_empty() {
         return Err(decode_error(&rbl_audio::AudioError::Unsupported("decoded no samples".into())));
@@ -924,10 +945,15 @@ mod tests {
 
         let snapshots = std::sync::Mutex::new(Vec::new());
         let publish = |waveform: rbl_analysis::waveform::Waveform| snapshots.lock().unwrap().push(waveform);
-        let drawing = Drawing { publish: &publish, length_secs: Some(20.0) };
+        let decoded = std::sync::Mutex::new(Vec::new());
+        let on_decoded = |fraction: f64| decoded.lock().unwrap().push(fraction);
+        let drawing = Drawing { publish: Some(&publish), decoded: &on_decoded, length_secs: Some(20.0) };
         let result = analyse_and_save(&state, &library, &share, &track, rbl_analysis::AnalysisPreset::Rbxport,
             &AnalysisSettings::default(), &editor, Some(&drawing)).expect("analysed");
 
+        let decoded = decoded.into_inner().unwrap();
+        assert_eq!(decoded.last(), Some(&1.0), "the decode reports it reached the end");
+        assert!(decoded.windows(2).all(|w| w[0] <= w[1]), "and only ever moves forward");
         let snapshots = snapshots.into_inner().unwrap();
         assert!(!snapshots.is_empty(), "the deck is shown the waveform before the analysis is over");
         // Twenty seconds at 150 columns a second, from the first snapshot on.

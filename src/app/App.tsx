@@ -3992,7 +3992,7 @@ function AppBody() {
         backupProgress={backupJob.progress.running ? backupJob.progress : undefined}
         version={version}
         analysisProgress={analysis.running ? {
-          completed: analysis.state.done + analysis.state.failed.length,
+          completed: analysis.state.done + analysis.state.failed.length + analysis.partial,
           total: analysis.total,
           waiting: analysis.waiting,
         } : undefined}

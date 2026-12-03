@@ -34,6 +34,8 @@ export interface Analysis {
   /** Tracks are waiting and none is being analysed: a library job holds the run. */
   waiting: boolean;
   total: number;
+  /** The running tracks' share of a track each, for a progress bar that moves before one finishes. */
+  partial: number;
   add: (items: readonly QueueItem[], settings?: QueueItem["analysis"]) => void;
   /**
    * Analyses a track a deck has just loaded, ahead of anything waiting, with
@@ -75,6 +77,15 @@ export function useAnalysis(
   // Whether a run has been going, so the drain fires once at its end.
   const ran = useRef(false);
   const running = isRunning(state);
+  const [decoded, setDecoded] = useState<ReadonlyMap<string, number>>(new Map());
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let live = true;
+    void getBackend().then((backend) => {
+      if (live) stop = backend.onAnalysisDecoded((id, fraction) => setDecoded((d) => new Map(d).set(id, fraction)));
+    });
+    return () => { live = false; stop?.(); };
+  }, []);
   useEffect(() => {
     if (running) {
       ran.current = true;
@@ -112,6 +123,7 @@ export function useAnalysis(
           setState((s) => fail(s, track.id, e instanceof Error ? e.message : String(e)));
         } finally {
           inFlight.current.delete(track.id);
+          setDecoded((d) => { const next = new Map(d); next.delete(track.id); return next; });
         }
       })();
     }
@@ -142,8 +154,11 @@ export function useAnalysis(
 
   // Memoised as a whole: see the note in `useColumns`.
   const waiting = isWaiting(state, held);
+  // shortcut: decoding is all the backend reports, so it fills a track's first half and the
+  // tempo/key pass the rest in one step; report the DSP stages too if that wait feels long.
+  const partial = state.running.reduce((sum, track) => sum + (decoded.get(track.id) ?? 0) / 2, 0);
   return useMemo(
-    () => ({ state, running, waiting, total: total(state), add, draw, cancel, clear }),
-    [state, running, waiting, add, draw, cancel, clear],
+    () => ({ state, running, waiting, total: total(state), partial, add, draw, cancel, clear }),
+    [state, running, waiting, partial, add, draw, cancel, clear],
   );
 }

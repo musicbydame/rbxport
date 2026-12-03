@@ -3898,6 +3898,7 @@ export function createMockBackend(options: MockOptions = {}): Backend {
       progressListeners.add(listener);
       return () => progressListeners.delete(listener);
     },
+    onAnalysisDecoded: () => () => {},
     // The fake disk above. Copies, as with the tree: the map is the mock's.
     deviceLibraries: (path) => readFlagFromUrl("deviceConflictFixture")
       ? Promise.reject(new Error("Both PIONEER and .PIONEER contain libraries. Reconcile them before syncing."))

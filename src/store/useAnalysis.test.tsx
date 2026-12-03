@@ -7,7 +7,11 @@ import { DEFAULT_PREFERENCES, type AnalysisPreferences } from "@/lib/preferences
 import { PreferencesProvider } from "./usePreferences";
 import type { AnalysisResult } from "@/ipc/types";
 
-const held = vi.hoisted(() => ({ analyseTrack: vi.fn() }));
+const held = vi.hoisted(() => ({
+  analyseTrack: vi.fn(),
+  decoded: undefined as ((id: string, fraction: number) => void) | undefined,
+  onAnalysisDecoded(listener: (id: string, fraction: number) => void) { held.decoded = listener; return () => {}; },
+}));
 vi.mock("@/ipc/client", () => ({ getBackend: () => Promise.resolve(held) }));
 let host: HTMLDivElement;
 let root: Root;
@@ -138,4 +142,17 @@ it("applies the preferred stage order to automatic analysis with key disabled", 
   await act(async () => { root.render(<Harness preferences={{ mode: "rbxport", concurrentTracks: 1, auto: true, firstBeatCue: false, bpmRange: "70-180", writeKeyTag: false, detectKey: false, stageOrder: ["key", "grid", "waveform", "example.extension"] }} />); await Promise.resolve(); });
   await act(async () => { analysis.add([{ id: "a", title: "First" }]); await Promise.resolve(); });
   expect(held.analyseTrack).toHaveBeenCalledWith("a", "rbxport", expect.objectContaining({ bpmGrid: true, key: false, stageOrder: ["grid", "waveform"] }));
+});
+
+it("counts a running track's decode toward the progress before it finishes", async () => {
+  let finish: (result: AnalysisResult) => void = () => {};
+  held.analyseTrack.mockImplementation(() => new Promise<AnalysisResult>(resolve => { finish = resolve; }));
+  await act(async () => { root.render(<Harness preferences={{ mode: "rbxport", concurrentTracks: 1, auto: true, firstBeatCue: false, bpmRange: "70-180", writeKeyTag: false, detectKey: true }} />); await Promise.resolve(); });
+  await act(async () => { analysis.add([{ id: "a", title: "Imported" }]); await Promise.resolve(); });
+  expect(analysis.partial).toBe(0);
+  act(() => held.decoded?.("a", 0.5));
+  expect(analysis.partial).toBe(0.25);
+  await act(async () => { finish({ trackId: "a" } as AnalysisResult); await Promise.resolve(); });
+  expect(analysis.partial).toBe(0);
+  expect(analysis.state.done).toBe(1);
 });
