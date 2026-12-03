@@ -119,6 +119,83 @@ pub fn frames_from_mono(bytes: &[u8]) -> Vec<BandFrame> {
         .collect()
 }
 
+/// Band frames per second measured from audio by [`AudioBands`].
+const AUDIO_FRAMES_PER_SEC: u32 = 50;
+
+/// Measures bass, mid and high RMS energy straight from decoded PCM, 50 frames
+/// a second, so section changes land on the exact bar the audio changes in.
+/// Waveform previews (`PWV6` is 1,200 smoothed columns for the whole track)
+/// blur and delay a change by up to a bar.
+///
+/// Fed in chunks so a long mix is never held in memory whole.
+pub struct AudioBands {
+    rate: u32,
+    hop: usize,
+    // Fourth-order Butterworth splits: kick/bass under 150 Hz, highs over 4 kHz.
+    low: [crate::waveform::OverviewFilter; 2],
+    mid: [crate::waveform::OverviewFilter; 3],
+    high: [crate::waveform::OverviewFilter; 2],
+    sums: [f64; 3],
+    filled: usize,
+    samples: u64,
+    frames: Vec<BandFrame>,
+}
+
+impl AudioBands {
+    #[must_use]
+    pub fn new(rate: u32) -> Self {
+        use crate::waveform::OverviewFilter as F;
+        Self {
+            rate,
+            hop: (rate / AUDIO_FRAMES_PER_SEC).max(1) as usize,
+            low: [F::new(rate, 150.0, false), F::new(rate, 150.0, false)],
+            mid: [F::new(rate, 150.0, true), F::new(rate, 150.0, true), F::new(rate, 4_000.0, false)],
+            high: [F::new(rate, 4_000.0, true), F::new(rate, 4_000.0, true)],
+            sums: [0.0; 3],
+            filled: 0,
+            samples: 0,
+            frames: Vec::new(),
+        }
+    }
+
+    pub fn push(&mut self, samples: &[f32]) {
+        for &s in samples {
+            let x = f64::from(s);
+            let l = self.low.iter_mut().fold(x, |v, f| f.process(v));
+            let m = self.mid.iter_mut().fold(x, |v, f| f.process(v));
+            let h = self.high.iter_mut().fold(x, |v, f| f.process(v));
+            self.sums[0] += l * l;
+            self.sums[1] += m * m;
+            self.sums[2] += h * h;
+            self.filled += 1;
+            if self.filled == self.hop {
+                self.flush();
+            }
+        }
+        self.samples += samples.len() as u64;
+    }
+
+    fn flush(&mut self) {
+        let n = self.filled.max(1) as f64;
+        let [l, m, h] = self.sums.map(|v| (v / n).sqrt() as f32);
+        self.frames.push(BandFrame { low: l, mid: m, high: h });
+        self.sums = [0.0; 3];
+        self.filled = 0;
+    }
+
+    /// The frames and the audio's exact length in milliseconds. The frames
+    /// cover exactly that length, as [`detect_arrangement_cues`] assumes.
+    #[must_use]
+    pub fn finish(mut self) -> (Vec<BandFrame>, u32) {
+        if self.filled > 0 {
+            self.flush();
+        }
+        let duration_ms = u32::try_from(self.samples * 1_000 / u64::from(self.rate.max(1))).unwrap_or(u32::MAX);
+        normalize_raw_frames(&mut self.frames);
+        (self.frames, duration_ms)
+    }
+}
+
 fn normalize_raw_frames(frames: &mut [BandFrame]) {
     let mut max_v = 0.0_f32;
     for f in frames.iter() {
@@ -190,7 +267,7 @@ pub fn detect_arrangement_cues(
 
     let first_bar = bars
         .iter()
-        .position(|b| b.total >= 0.12)
+        .position(|b| b.total >= 0.04)
         .unwrap_or(0)
         .min(n.saturating_sub(1));
     let last_audible = bars
@@ -356,6 +433,31 @@ pub fn detect_arrangement_cues(
             priority: 94,
             tight_before_drop: false,
         });
+    }
+
+    // Producers cut the low end for the last 1-2 bars of a phrase before a
+    // break or outro (from a drop, or from the intro into the first break).
+    // A 1-bar cut snaps to the next 4-bar line, a 2-bar cut to the next 8-bar line.
+    // The section starts on the phrase line after that cut, so move the cue
+    // there, counted in 4-bar steps from the first drop.
+    if let Some(d1) = first_drop {
+        let phrase = d1.start_bar % 4;
+        for c in &mut candidates {
+            if !(c.label.starts_with("Break") || c.label == "Outro") {
+                continue;
+            }
+            let ahead = (phrase + 4 - c.bar % 4) % 4;
+            // A 2-bar cut only ends a full 8-bar phrase; 2 bars before a
+            // mid-phrase 4-bar line is a real section start (tested on 187 tracks).
+            let full_phrase = ahead == 1 || (ahead == 2 && (c.bar + 2) % 8 == d1.start_bar % 8);
+            if full_phrase && c.bar + ahead < n {
+                c.bar += ahead;
+            } else if ahead == 3 && c.bar > first_bar {
+                // One bar past the line: the cut was heard late.
+                c.bar -= 1;
+            }
+            c.position_ms = bars[c.bar].start_ms;
+        }
     }
 
     // Deduplicate overlapping candidates (prefer higher priority).
@@ -555,26 +657,19 @@ fn find_drop_regions(bars: &[BarFeature], first_bar: usize, last_audible: usize)
         return Vec::new();
     }
 
-    // 4-bar forward moving average of total & low energy.
-    let mut win_total = vec![0.0_f32; n];
-    let mut win_low = vec![0.0_f32; n];
-    for i in 0..n {
-        let end = (i + 4).min(n);
-        let m = mean_bar(&bars[i..end]);
-        win_total[i] = m.total;
-        win_low[i] = m.low;
-    }
-
-    // Mark high-energy bars.
+    // Per bar, not a moving window: a forward window marks a drop's start
+    // and end bars early, which is the bar-off error this is meant to avoid.
     let mut hot = vec![false; n];
     for i in first_bar..=last_audible {
-        hot[i] = win_total[i] >= 0.74 && win_low[i] >= 0.66;
+        hot[i] = bars[i].total >= 0.74 && bars[i].low >= 0.66;
     }
 
-    // Bridge tiny 1–2 bar fills/dips inside a drop.
-    for i in (first_bar + 2)..last_audible.saturating_sub(2) {
-        if !hot[i] && hot[i - 1] && (hot[i + 1] || hot[i + 2]) {
-            hot[i] = true;
+    // Bridge fills/dips of up to 2 bars inside a drop.
+    for i in (first_bar + 1)..last_audible {
+        if !hot[i] && hot[i - 1] {
+            if let Some(gap) = (1..=2).find(|&g| i + g <= last_audible && hot[i + g]) {
+                hot[i..i + gap].fill(true);
+            }
         }
     }
 
@@ -733,7 +828,13 @@ fn find_bass_in(bars: &[BarFeature], first_bar: usize, limit_bar: usize) -> Opti
         let prev_low = mean_bar(&bars[b.saturating_sub(4)..b]).low;
         let next_low = mean_bar(&bars[b..(b + 4).min(limit_bar)]).low;
         if next_low >= 0.58 && (next_low - prev_low) >= 0.20 && (next_low - intro_low) >= 0.18 {
-            return Some(b);
+            // The 4-bar windows trip before the bass lands: take the bar it jumps on.
+            let hi = (b + 4).min(limit_bar.saturating_sub(1));
+            return (b.max(first_bar + 1)..=hi).max_by(|&x, &y| {
+                let jx = bars[x].low - bars[x - 1].low;
+                let jy = bars[y].low - bars[y - 1].low;
+                jx.partial_cmp(&jy).unwrap_or(std::cmp::Ordering::Equal).then(y.cmp(&x))
+            });
         }
     }
     None
@@ -1104,6 +1205,68 @@ mod tests {
             labels.contains(&"Fake") || labels.contains(&"Break") || labels.contains(&"Bass"),
             "expected pre-drop arrangement landmark in {labels:?}"
         );
+    }
+
+    /// 16 bars of kick-free pad, then 16 bars with a 50 Hz bass, at 125 BPM
+    /// (1,920 ms bars): the measured bass must step up on bar 16 exactly.
+    #[test]
+    fn audio_bands_put_a_bass_entry_on_the_exact_bar() {
+        let rate = 44_100_u32;
+        let bar_samples = (rate as usize * 1_920) / 1_000;
+        let mut bands = AudioBands::new(rate);
+        let samples: Vec<f32> = (0..bar_samples * 32)
+            .map(|i| {
+                let t = i as f32 / rate as f32;
+                let pad = 0.2 * (t * 2.0 * std::f32::consts::PI * 880.0).sin();
+                let bass = if i >= bar_samples * 16 { 0.6 * (t * 2.0 * std::f32::consts::PI * 50.0).sin() } else { 0.0 };
+                pad + bass
+            })
+            .collect();
+        for chunk in samples.chunks(4_096) {
+            bands.push(chunk);
+        }
+        let (frames, duration_ms) = bands.finish();
+        assert_eq!(duration_ms, 32 * 1_920);
+        let starts: Vec<u32> = (0..32).map(|b| b * 1_920).collect();
+        let bars = extract_bar_features(&frames, &starts, duration_ms);
+        let first_loud = bars.iter().position(|b| b.low > 0.5);
+        assert_eq!(first_loud, Some(16), "bass enters on bar 16: {:?}", bars.iter().map(|b| b.low).collect::<Vec<_>>());
+        assert!(bars[15].low < 0.1, "and the bar before it has none");
+    }
+
+    /// The low end is cut for the last 2 bars of the intro and the last
+    /// bar of the first drop: the breaks still go on the phrase lines.
+    #[test]
+    fn breaks_land_on_the_phrase_after_a_low_end_cut() {
+        let bar_ms = 1_875_u32;
+        let total_bars = 144_u32;
+        let beats: Vec<ArrangementBeat> = (0..total_bars * 4)
+            .map(|i| ArrangementBeat { beat_number: (i % 4 + 1) as u16, time_ms: i * bar_ms / 4 })
+            .collect();
+        let groove = BandFrame { low: 0.70, mid: 0.45, high: 0.50 };
+        let cut = BandFrame { low: 0.10, mid: 0.45, high: 0.50 };
+        let breakdown = BandFrame { low: 0.15, mid: 0.70, high: 0.60 };
+        let drop = BandFrame { low: 0.97, mid: 0.90, high: 0.85 };
+        let frames: Vec<BandFrame> = (0..total_bars)
+            .flat_map(|bar| {
+                let f = match bar {
+                    0..8 => BandFrame { low: 0.20, mid: 0.30, high: 0.40 },
+                    8..30 => groove,
+                    // A 2-bar cut at the end of the intro, a 1-bar one at the end of the drop.
+                    30..32 | 79..80 => cut,
+                    32..48 | 80..96 => breakdown,
+                    48..79 | 96..128 => drop,
+                    _ => BandFrame { low: 0.35, mid: 0.20, high: 0.25 },
+                };
+                [f; 4]
+            })
+            .collect();
+        let cues = detect_arrangement_cues(&frames, &beats, total_bars * bar_ms, 12_800);
+        let bar_of = |label: &str| cues.iter().find(|c| c.label == label).map(|c| c.position_ms / bar_ms);
+        assert_eq!(bar_of("Break"), Some(32), "{cues:?}");
+        assert_eq!(bar_of("Drop"), Some(48), "{cues:?}");
+        assert_eq!(bar_of("Break 2"), Some(80), "{cues:?}");
+        assert_eq!(bar_of("Drop 2"), Some(96), "{cues:?}");
     }
 
     #[test]

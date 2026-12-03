@@ -687,15 +687,32 @@ pub struct ApplyAutoCuesResultDto {
     pub skipped_tracks: u32,
 }
 
-/// Reads the beat grid and best available waveform from a track's ANLZ files
-/// beside `dat_path`, then runs arrangement detection.
+/// Measures the track's bass/mid/high energy from its decoded audio, on
+/// rekordbox's timeline (`MonoStream` applies the MP3 lead-in). `None` when
+/// the file cannot be decoded.
+fn audio_bands(path: &std::path::Path) -> Option<(Vec<rbl_analysis::arrangement::BandFrame>, u32)> {
+    let mut stream = rbl_audio::MonoStream::open(path).ok()?;
+    let mut bands = rbl_analysis::arrangement::AudioBands::new(stream.sample_rate());
+    while let Some(chunk) = stream.next_chunk() {
+        bands.push(chunk);
+    }
+    let (frames, duration_ms) = bands.finish();
+    (!frames.is_empty()).then_some((frames, duration_ms))
+}
+
+/// Reads the beat grid from a track's ANLZ files beside `dat_path` and runs
+/// arrangement detection on the energy measured from the audio file, falling
+/// back to the best stored waveform only when the audio cannot be decoded.
 fn compute_auto_cues_from_anlz(
     dat_path: Option<&std::path::Path>,
+    audio_path: Option<&std::path::Path>,
     duration_ms: u32,
     bpm_x100: u32,
 ) -> Vec<AutoCueDto> {
     let mut beats: Vec<rbl_analysis::arrangement::ArrangementBeat> = Vec::new();
-    let mut frames: Vec<rbl_analysis::arrangement::BandFrame> = Vec::new();
+    let measured = audio_path.and_then(audio_bands);
+    let duration_ms = measured.as_ref().map_or(duration_ms, |&(_, ms)| ms);
+    let mut frames: Vec<rbl_analysis::arrangement::BandFrame> = measured.map(|(f, _)| f).unwrap_or_default();
 
     if let Some(dat) = dat_path {
         if let Ok(anlz_dat) = rbl_anlz::Anlz::read(dat) {
@@ -708,9 +725,11 @@ fn compute_auto_cues_from_anlz(
                     })
                     .collect();
             }
-            // Prefer 3-band waveforms in `.2EX` (`PWV6` overview, then `PWV7`).
+            // Undecodable audio only: 3-band waveforms in `.2EX` (`PWV6`, then `PWV7`).
             let two_ex = rbl_anlz::sibling(dat, "2EX");
-            if let Ok(anlz_2ex) = rbl_anlz::Anlz::read(&two_ex) {
+            if !frames.is_empty() {
+                // Measured from the audio already.
+            } else if let Ok(anlz_2ex) = rbl_anlz::Anlz::read(&two_ex) {
                 if let Some((_, data)) = anlz_2ex.waveform(b"PWV6") {
                     frames = rbl_analysis::arrangement::frames_from_bands(data);
                 } else if let Some((_, data)) = anlz_2ex.waveform(b"PWV7") {
@@ -778,7 +797,8 @@ fn compute_auto_cues_for_row(
     let analysis_path = state.analysis_path_of(library, row, &track_id);
     let dat_path = (!analysis_path.is_empty())
         .then(|| rbl_anlz::resolve(share, &analysis_path));
-    let cues = compute_auto_cues_from_anlz(dat_path.as_deref(), duration_ms, bpm_x100);
+    let audio = library.audio_path_of(&track_id).filter(|p| !p.is_empty()).map(std::path::Path::new);
+    let cues = compute_auto_cues_from_anlz(dat_path.as_deref(), audio, duration_ms, bpm_x100);
     (track_id, cues)
 }
 
@@ -808,7 +828,7 @@ pub async fn scan_all_auto_cues<R: tauri::Runtime>(
             state_bg.auto_cues.read().keys().cloned().collect()
         };
 
-        let mut batch: Vec<(String, Vec<AutoCueDto>)> = Vec::with_capacity(64);
+        let mut batch: Vec<(String, Vec<AutoCueDto>)> = Vec::with_capacity(4);
 
         for row in 0..library.ids.len() {
             let id_str = library.ids[row].to_string();
@@ -816,7 +836,8 @@ pub async fn scan_all_auto_cues<R: tauri::Runtime>(
                 let (_, cues) = compute_auto_cues_for_row(&state_bg, &library, &share, row);
                 batch.push((id_str, cues));
             }
-            if batch.len() >= 64 {
+            // Each track is a full decode now: report progress often.
+            if batch.len() >= 4 {
                 let scanned = u32::try_from(row + 1).unwrap_or(u32::MAX);
                 let mut cache = state_bg.auto_cues.write();
                 for (id, cues) in batch.drain(..) {

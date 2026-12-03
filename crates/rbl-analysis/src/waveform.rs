@@ -157,14 +157,14 @@ fn rgb_of(c: WaveformColumn) -> (u8, u8, u8) {
 
 /// A second-order Butterworth section, used to keep bass out of the upper
 /// overview bands. Unlike the detail peaks, overview bands measure energy.
-struct OverviewFilter {
+pub(crate) struct OverviewFilter {
     b: [f64; 3],
     a: [f64; 2],
     z: [f64; 2],
 }
 
 impl OverviewFilter {
-    fn new(rate: u32, cutoff: f64, highpass: bool) -> Self {
+    pub(crate) fn new(rate: u32, cutoff: f64, highpass: bool) -> Self {
         let w = 2.0 * std::f64::consts::PI * cutoff.min(f64::from(rate) * 0.45) / f64::from(rate);
         let c = w.cos();
         let alpha = w.sin() / std::f64::consts::SQRT_2;
@@ -174,7 +174,7 @@ impl OverviewFilter {
         Self { b: b.map(|v| v / a0), a: [-2.0 * c / a0, (1.0 - alpha) / a0], z: [0.0; 2] }
     }
 
-    fn process(&mut self, x: f64) -> f64 {
+    pub(crate) fn process(&mut self, x: f64) -> f64 {
         let y = self.b[0] * x + self.z[0];
         self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
         self.z[1] = self.b[2] * x - self.a[1] * y;
