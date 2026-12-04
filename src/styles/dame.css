@@ -12,32 +12,32 @@
   font-display: swap;
 }
 
-/* Dame Master Hub's dark Sunset palette, applied to rbxport's existing chrome. */
+/* Dame emblem palette (logo teal + gold), applied to rbxport's existing chrome. */
 :root {
   color-scheme: dark;
   --f-ui: "Apfel Grotezk", Arial, "Helvetica Neue", sans-serif;
   --f-window-title: var(--f-ui);
 
-  --dame-sidebar: #0C0712;
-  --dame-obsidian: #110A18;
-  --dame-sunken: #150E1D;
-  --dame-surface: #191122;
-  --dame-raised: #21172C;
-  --dame-hover: #2C2136;
-  --dame-line: #3E2F4C;
-  --dame-edge: #776785;
-  --dame-ink: #F2ECF5;
-  --dame-silver: #D8CEE0;
-  --dame-muted: #AC9FB7;
-  --dame-faint: #91849E;
-  --dame-accent: #FF6FB5;
-  --dame-accent-ink: #22061A;
-  --dame-accent-tint: #3A1430;
-  --dame-accent-fill: #85295F;
-  --dame-accent-hover: #98376E;
-  --dame-music: #BC9DFF;
-  --dame-mint: #3FD0C2;
-  --dame-sunset: linear-gradient(105deg, #211D36, #392336 58%, #382A27);
+  --dame-sidebar: #06100F;
+  --dame-obsidian: #081514;
+  --dame-sunken: #0B1A1A;
+  --dame-surface: #0F2221;
+  --dame-raised: #142C2B;
+  --dame-hover: #1B3836;
+  --dame-line: #274E4B;
+  --dame-edge: #5E8481;
+  --dame-ink: #F4EFE2;
+  --dame-silver: #DCD4BF;
+  --dame-muted: #A8B6B0;
+  --dame-faint: #86968F;
+  --dame-accent: #E2B24A;
+  --dame-accent-ink: #1E1604;
+  --dame-accent-tint: #352A0F;
+  --dame-accent-fill: #86661D;
+  --dame-accent-hover: #9C7926;
+  --dame-music: #F0CF7A;
+  --dame-mint: #3FB8A8;
+  --dame-sunset: linear-gradient(105deg, #0E2423, #123A39 58%, #33301A);
 
   --c-titlebar: var(--dame-raised);
   --c-black: var(--dame-obsidian);
@@ -159,4 +159,6 @@
   --c-pad-edit-on: var(--dame-music);
   --c-search-focus: var(--dame-accent);
   --c-search-menu-inner: var(--dame-line);
+  --c-bars-label: var(--dame-accent);
+  --c-sync-pending: var(--dame-music);
 }
